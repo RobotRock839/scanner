@@ -1678,7 +1678,7 @@ function renderRace(data,extraMap){
     }else{ stH='<span class="race-cat-badge cat-loser">▼ LOSER</span>'; }
     if(isW&&!isCl&&nivelNum>=2&&isAg) stH+='<br><span class="race-cat-badge cat-agotado" style="margin-top:2px">AGOTADO</span>';
     const gat=isW?evalGatillo(tk,ex,nv):null;
-    if(gat) stH+=`<br><span class="race-cat-badge cat-n3" style="margin-top:2px" title="Stop sobre máximo 24h · TP 1.5R">🎯 GATILLO · SL ${fmtP(gat.stop)} · ${gat.lev}x</span>`;
+    if(gat&&!gat.debil) stH+=`<br><span class="race-cat-badge cat-n3" style="margin-top:2px" title="Stop sobre máximo 24h · TP 1.5R">🎯 GATILLO · SL ${fmtP(gat.stop)} · ${gat.lev}x</span>`;
     let spikeBadge='';
     if(isW&&tk.change24>=100&&nivelNum>=2) spikeBadge=`<span style="font-size:8px;font-family:'Barlow Condensed',sans-serif;font-weight:700;color:var(--spike);background:rgba(255,149,0,.1);border:1px solid rgba(255,149,0,.4);padding:1px 5px;margin-top:2px;display:inline-block">🔥 SPIKE ZONE</span>`;
     const confBadge=isW&&nivelNum>=2?`<span style="font-size:8px;color:${nivelNum===3?'var(--magenta)':'var(--yellow)'};font-family:'Barlow Condensed',sans-serif;font-weight:700">${confianza}%</span>`:'';
@@ -2181,7 +2181,7 @@ function evalGatillo(tk,ex,nv){
   const nivLev=nv.nivelNum===3?25:15;
   const lev=Math.max(1,Math.min(nivLev,Math.floor(CFG.RIESGO_MARGEN_MAX/riesgo)));
   const tp=tk.price-(stop-tk.price)*1.5;
-  return{stop,riesgo,lev,tp};
+  return{stop,riesgo,lev,tp,debil:(nv.confianza||0)<65};   // confianza<65 = N2 sin volumen institucional: se registra, pero sin badge ni aviso
 }
 function avisarGatillo(tk,nv,pos,g){
   const det='#'+pos+' +'+tk.change24.toFixed(1)+'% · N'+nv.nivelNum+' · SL '+fmtP(g.stop)+' (+'+g.riesgo.toFixed(1)+'%) · TP '+fmtP(g.tp)+' · lev '+g.lev+'x';
@@ -2229,9 +2229,12 @@ async function logRaceEvents(data,em){
       await registrarEvento(evento,tk,ex,nv,pos,null,llegada); nuevo=true;
     }
     const g=evalGatillo(tk,ex,nv);
-    if(g&&!logReciente(tk.symbol,'gatillo',12)){
-      await registrarEvento('gatillo',tk,ex,nv,pos,g,true); nuevo=true;
-      avisarGatillo(tk,nv,pos,g);
+    if(g){
+      const tipoG=g.debil?'gatillo_debil':'gatillo';
+      if(!logReciente(tk.symbol,tipoG,12)){
+        await registrarEvento(tipoG,tk,ex,nv,pos,g,true); nuevo=true;
+        if(!g.debil) avisarGatillo(tk,nv,pos,g);
+      }
     }
   }
   const np={}; data.forEach((t,i)=>{ np[t.symbol]=i+1; }); logPrevPos=np;
