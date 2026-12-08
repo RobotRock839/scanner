@@ -200,6 +200,7 @@ td.r{text-align:right;}
 .alert-item.type-nivel-n2{border-left-color:var(--yellow);}
 .alert-item.type-nivel-n3{border-left-color:var(--magenta);}
 .alert-item.type-mega-entrada{border-left-color:var(--cyan);}
+.alert-item.type-gatillo{border-left-color:var(--red);}
 .alert-item-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;}
 .alert-item-symbol{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:17px;color:#fff;}
 .alert-item-time{font-size:9px;color:var(--text3);}
@@ -539,6 +540,7 @@ td.r{text-align:right;}
       </div>
       <div style="display:flex;gap:8px">
         <button class="btn-sm" onclick="exportDiario()">⬇ CSV</button>
+        <button class="btn-sm" onclick="exportTop1Log()">⬇ LOG TOP1</button>
         <button class="btn-sm" onclick="limpiarDiario()">⚠ LIMPIAR TODO</button>
       </div>
     </div>
@@ -588,7 +590,19 @@ td.r{text-align:right;}
 // CONSTANTES / STORAGE
 // ══════════════════════════════════════════════════
 const DEFAULT_TOKENS = ['BTC','ETH','BNB','SOL','XRP','DOGE','ADA','AVAX','LINK','MATIC','PLAY','BAND','FET','ASTER','EDEN'];
-const K = { tokens:'liqscan_v4_tokens', sel:'liqscan_v4_sel', diario:'liqscan_diario_v1', megaHist:'liqscan_mega_hist_v3' };
+const K = { tokens:'liqscan_v4_tokens', sel:'liqscan_v4_sel', diario:'liqscan_diario_v1', megaHist:'liqscan_mega_hist_v3', top1Log:'liqscan_top1_log_v1' };
+// ══════════════════════════════════════════════════
+// AJUSTES v4.1 — poné cualquiera en false para volver al comportamiento anterior
+// ══════════════════════════════════════════════════
+const CFG = {
+  REAL_DELTA:true,          // CVD con taker-buy real (kline[9]) en vez de aproximar por color de vela
+  AGOT_ESTRICTO:true,       // AGOTADO exige señal de debilitamiento (absorción / CVD↓ / retroceso desde el máximo 24h)
+  HM_LIQ_MODEL:true,        // heatmap = liquidaciones estimadas por apalancamiento (false = perfil de volumen anterior)
+  AUTO_RACE:true,           // la Carrera corre en segundo plano aunque estés en otra pestaña (necesario para el registro)
+  LOG_TOP:3,                // registra los tokens que entran al top N
+  GATILLO_MAX_POS:10,       // el gatillo se evalúa en los primeros N del ranking
+  RIESGO_MARGEN_MAX:25      // % máximo de margen que querés perder si salta el stop (limita el apalancamiento sugerido)
+};
 function lsGet(k, fallback=null){ try{ const v=localStorage.getItem(k); return v?JSON.parse(v):fallback; }catch(e){ return fallback; } }
 function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
 // ══════════════════════════════════════════════════
@@ -754,10 +768,26 @@ function cSqzMom(kl,n=20){
   const last=vals[vals.length-1],prev=vals[vals.length-2];
   return{positivo:last>0,subiendo:last>prev&&last<0,virando:prev<=0&&last>0};
 }
+// Delta de una vela: con taker-buy real (kline[9]) = compras agresivas − ventas agresivas.
+// Fallback al método anterior (color de vela) si el dato no viene o si CFG.REAL_DELTA=false.
+function velaDelta(k){
+  const v=parseFloat(k[5]);
+  if(CFG.REAL_DELTA && k[9]!==undefined){ const tb=parseFloat(k[9]); if(!isNaN(tb)&&!isNaN(v)) return 2*tb-v; }
+  const o=parseFloat(k[1]),c=parseFloat(k[4]);
+  return c>o?v:c<o?-v:0;
+}
+// AGOTADO: antes bastaba stochK>=75 y +5% (lo cumple cualquier top). Ahora además exige debilitamiento real.
+function calcAgotado(d){
+  const stochK=d.stochK||50, change24=d.change24||0;
+  const viejo=stochK>=75&&change24>=5;
+  if(!CFG.AGOT_ESTRICTO) return viejo;
+  const debil=!!d.absorcion||d.cvdDir==='down'||(d.retroceso||0)>=3;
+  return stochK>=80&&change24>=10&&debil;
+}
 function detectAbsorcion(klines){
   if(!klines||klines.length<12) return{absorcion:false,pct:0,count:0};
   const cls=klines.map(k=>parseFloat(k[4]));
-  const deltas=klines.map(k=>{ const o=parseFloat(k[1]),c=parseFloat(k[4]),v=parseFloat(k[5]); return c>o?v:c<o?-v:0; });
+  const deltas=klines.map(k=>velaDelta(k));
   const cvdN=deltas.slice(-5).reduce((a,b)=>a+b,0);
   const cvdP=deltas.slice(-10,-5).reduce((a,b)=>a+b,0);
   const prN=cls[cls.length-1],prP=cls[cls.length-6]||cls[0];
@@ -766,7 +796,7 @@ function detectAbsorcion(klines){
   let count=0;
   for(let i=10;i<Math.min(60,klines.length);i+=5){
     const sl=klines.slice(i,i+10); if(sl.length<10) continue;
-    const dd=sl.map(k=>{ const o=parseFloat(k[1]),c=parseFloat(k[4]),v=parseFloat(k[5]); return c>o?v:c<o?-v:0; });
+    const dd=sl.map(k=>velaDelta(k));
     const c1=dd.slice(0,5).reduce((a,b)=>a+b,0),c2=dd.slice(5).reduce((a,b)=>a+b,0);
     if(c1>0&&c2<c1*0.8) count++;
   }
@@ -786,7 +816,7 @@ function detectMecanico(oiHist,pChange){
 // ══════════════════════════════════════════════════
 // WHALE / DATOS TÉCNICOS
 // ══════════════════════════════════════════════════
-function defW(){ return{whale:'neutral',wBR:false,wSR:false,cvd:0,cvdDir:'flat',cvdPct:0,vRatio:1,stochK:50,stochKP:50,stochD:50,vwap:0,adx:20,price:0,absorcion:false,absorcionPct:0,absorcionCnt:0,sqzPositivo:false,sqzSubiendo:false,sqzVirando:false}; }
+function defW(){ return{whale:'neutral',wBR:false,wSR:false,cvd:0,cvdDir:'flat',cvdPct:0,vRatio:1,stochK:50,stochKP:50,stochD:50,vwap:0,adx:20,price:0,absorcion:false,absorcionPct:0,absorcionCnt:0,sqzPositivo:false,sqzSubiendo:false,sqzVirando:false,adxN:20,hh24:0,retroceso:0}; }
 async function fetchWhaleData(symbol){
   const pair=symbol+'USDT';
   try{
@@ -796,7 +826,7 @@ async function fetchWhaleData(symbol){
     const vols=kl.map(k=>parseFloat(k[5]));
     const vSma=vols.slice(-21,-1).reduce((a,b)=>a+b,0)/20;
     const vRatio=vSma>0?vols[vols.length-1]/vSma:1;
-    const deltas=kl.map(k=>{ const o=parseFloat(k[1]),c=parseFloat(k[4]),v=parseFloat(k[5]); return c>o?v:c<o?-v:0; });
+    const deltas=kl.map(k=>velaDelta(k));
     const cvd20=deltas.slice(-20).reduce((a,b)=>a+b,0);
     const cvdPv=deltas.slice(-21,-1).reduce((a,b)=>a+b,0);
     const cvdSm=deltas.slice(-25).reduce((a,b)=>a+b,0)/5;
@@ -817,9 +847,12 @@ async function fetchWhaleData(symbol){
     const absData=detectAbsorcion(kl);
     const st=cStochRSI(cls,14,14,3,3);
     const sqz=cSqzMom(kl);
+    const adxN=cADX(kl,14);
+    const hh24=Math.max(...kl.slice(-6).map(k=>parseFloat(k[2])));
+    const retroceso=hh24>0?Math.max(0,(hh24-price)/hh24*100):0;
     let vwap=price,adx=20;
     try{ const k1=await fwr('https://fapi.binance.com/fapi/v1/klines?symbol='+pair+'&interval=1h&limit=50'); if(Array.isArray(k1)&&k1.length>0){ vwap=cVWAP(k1); adx=cADX(k1,14); } }catch(e){}
-    return{whale,wBR,wSR,cvd:cvd20,cvdDir,cvdPct,vRatio,stochK:st.k,stochKP:st.kP||st.k,stochD:st.d,vwap,adx,price,absorcion:absData.absorcion,absorcionPct:absData.pct,absorcionCnt:absData.count,sqzPositivo:sqz.positivo,sqzSubiendo:sqz.subiendo,sqzVirando:sqz.virando};
+    return{whale,wBR,wSR,cvd:cvd20,cvdDir,cvdPct,vRatio,stochK:st.k,stochKP:st.kP||st.k,stochD:st.d,vwap,adx,price,absorcion:absData.absorcion,absorcionPct:absData.pct,absorcionCnt:absData.count,sqzPositivo:sqz.positivo,sqzSubiendo:sqz.subiendo,sqzVirando:sqz.virando,adxN,hh24,retroceso};
   }catch(e){ return defW(); }
 }
 // ══════════════════════════════════════════════════
@@ -867,15 +900,9 @@ function updateLiqWSInd(){
   el.style.color=cols[liqWSStatus]||'#666'; el.textContent=lbls[liqWSStatus]||'LIQ WS ○';
 }
 async function fetchLiqs(symbol){
-  if(liqWS&&liqWS.readyState===WebSocket.OPEN) return getLiqStats(symbol);
-  try{
-    const r=await fetch('https://fapi.binance.com/fapi/v1/forceOrders?symbol='+symbol+'USDT&autoCloseType=LIQUIDATION&limit=50');
-    if(!r.ok) return{sL:0,lL:0,climax:false};
-    const data=await r.json(); if(!Array.isArray(data)) return{sL:0,lL:0,climax:false};
-    const t5=Date.now()-5*60*1000; const rec=data.filter(o=>parseInt(o.time)>t5);
-    let sL=0,lL=0; rec.forEach(o=>{ const v=parseFloat(o.origQty)*parseFloat(o.price); if(o.side==='BUY') sL+=v; else lL+=v; });
-    return{sL,lL,climax:sL>LIQ_CLIMAX};
-  }catch(e){ return{sL:0,lL:0,climax:false}; }
+  // Solo WebSocket. El endpoint REST /forceOrders exige API key firmada: sin ella siempre falla,
+  // y la Carrera lo llamaba ~100 veces por ciclo (requests inútiles que suman riesgo de 418).
+  return getLiqStats(symbol);
 }
 // ══════════════════════════════════════════════════
 // GET TOKEN DATA
@@ -904,7 +931,7 @@ async function getTokenData(symbol){
       whale:w.whale,wBR:w.wBR,wSR:w.wSR,
       cvd:w.cvd,cvdDir:w.cvdDir,cvdPct:w.cvdPct,vRatio:w.vRatio,
       stochK:w.stochK,stochKP:w.stochKP,stochD:w.stochD,
-      vwap:w.vwap,adx:w.adx,
+      vwap:w.vwap,adx:w.adx,adxN:w.adxN,hh24:w.hh24,retroceso:w.retroceso,
       absorcion:w.absorcion,absorcionPct:w.absorcionPct,absorcionCnt:w.absorcionCnt||0,
       sqzPositivo:w.sqzPositivo,sqzSubiendo:w.sqzSubiendo,sqzVirando:w.sqzVirando,
       mecanico:mec.mecanico,oiCaida:mec.oiCaida,
@@ -920,14 +947,14 @@ async function getTokenData(symbol){
 function calcCeluNivel(d){
   if(!d||d.error) return{nivelNum:1,confianza:0,estado:['SIN DATOS'],tipo:'N/A',modo:'SHORT',adxTag:'—',fundingTag:'—',whaleTag:'—',adxPct:0,fundingPct:0,whalePct:0,absorcion:false,agotado:false};
   const funding=d.funding!==null?d.funding:0;
-  const adx=d.adx||20, vRatio=d.vRatio||1;
+  const adx=d.adxN||d.adx||20, vRatio=d.vRatio||1;   // ADX 4h (mismo en Carrera y widget)
   const absorcion=d.absorcion||false, stochK=d.stochK||50;
   const change24=d.change24||0, cvdDir=d.cvdDir||'flat';
   const whale=d.whale||'neutral', wBR=d.wBR||false;
   const signosLong=(funding<=0.001&&change24<3&&(cvdDir==='up'||absorcion||whale==='buy'||wBR||stochK<50));
   const signosShort=(funding>0.001||(change24>=5&&stochK>=70));
   const modo=signosLong&&!signosShort?'LONG':'SHORT';
-  const agotado=stochK>=75&&change24>=5;
+  const agotado=calcAgotado(d);
   let fundingTag,fundingPct;
   if(modo==='SHORT'){
     if(funding>0.05){fundingTag='EUFORIA EXTREMA';fundingPct=100;}
@@ -965,9 +992,11 @@ function calcCeluNivel(d){
   }
   let nivelNum,confianza,tipo,estado=[];
   if(modo==='SHORT'){
-    const vFn3=funding>0.05, vFn2=funding>0.001&&funding<=0.05;
-    const vAn3=adx>=50, vAn2=adx>=30&&adx<50, vAn1=adx>=18&&adx<30;
-    const vWn3=vRatio>=3.0, vWn2=vRatio>=1.5&&vRatio<3.0;
+    // v4.1: flags ACUMULATIVOS (vFn2 incluye vFn3, vAn2 incluye vAn3, vWn2 incluye vWn3).
+    // Antes eran bandas excluyentes y un pump más extremo (ADX>=50 o vol>=3x) caía a N1 "señal débil".
+    const vFn3=funding>0.05, vFn2=funding>0.001;
+    const vAn3=adx>=50, vAn2=adx>=30, vAn1=adx>=18&&adx<30;
+    const vWn3=vRatio>=3.0, vWn2=vRatio>=1.5;
     const vAbs=absorcion;
     if(vFn3&&vAn3&&vWn3&&vAbs){nivelNum=3;confianza=90;tipo='SHORT PREMIUM';estado=['[ESTADO: CLÍMAX ABSOLUTO · N3 CONFIRMADO]','FUNDING EUFORIA + ADX CLÍMAX + VOL MASIVO','ABSORCIÓN CVD CONFIRMADA · BALLENA DISTRIBUYENDO','ALTA PROBABILIDAD DE REVERSIÓN VIOLENTA'];}
     else if(vFn3&&vAn3&&(vWn3||vAbs)){nivelNum=3;confianza=80;tipo='SHORT PREMIUM';estado=['[ESTADO: CLÍMAX ABSOLUTO · FALTA 1 VARIABLE]','FUNDING EUFORIA + ADX CLÍMAX CONFIRMADOS',vAbs?'ABSORCIÓN CVD · BUSCAR VOL 3x+':'VOL MASIVO · BUSCAR ABSORCIÓN CVD','ALTA PROBABILIDAD REVERSIÓN'];}
@@ -1044,7 +1073,7 @@ async function calcSpikeZone(symbol, currentPrice, change24){
     let cvdNeto5m=0;
     klines.slice(0,5).forEach(k=>{
       const open=parseFloat(k[1]),close=parseFloat(k[4]),vol=parseFloat(k[5]);
-      cvdNeto5m += close>=open ? vol : -vol;
+      cvdNeto5m += velaDelta(k);
     });
     const velocidadCompradora=Math.abs(cvdNeto5m)*currentPrice;
     if(velocidadCompradora<1000){
@@ -1129,6 +1158,39 @@ async function renderSpike(containerId, symbol, currentPrice, change24){
 // ══════════════════════════════════════════════════
 // HEATMAP
 // ══════════════════════════════════════════════════
+// Modelo de liquidaciones estimadas (estilo Coinglass): cada vela abre posiciones long/short según el
+// reparto de taker buy/sell; cada posición se reparte en apalancamientos 10x/25x/50x/100x y su precio de
+// liquidación se marca. Un nivel que el precio ya atravesó DESAPARECE (ya fue liquidado).
+// Es una estimación, no datos reales de Binance. Se escala al open interest actual.
+function liqModelBins(kl,k4v,price,oiV,pMin,pMax,nL){
+  const bins=new Array(nL).fill(0), lS=(pMax-pMin)/nL;
+  if(!Array.isArray(kl)||!kl.length) return bins;
+  const t1=kl[0][0];
+  const velas=[...(Array.isArray(k4v)?k4v.filter(k=>k[0]<t1):[]),...kl];
+  const n=velas.length, lowAfter=new Array(n), highAfter=new Array(n);
+  let lo=Infinity, hi=-Infinity;
+  for(let i=n-1;i>=0;i--){ lowAfter[i]=lo; highAfter[i]=hi; lo=Math.min(lo,parseFloat(velas[i][3])); hi=Math.max(hi,parseFloat(velas[i][2])); }
+  const TIERS=[[10,.25],[25,.35],[50,.25],[100,.15]], MM=0.005;
+  const add=(p,v)=>{ if(p<pMin||p>=pMax) return; const i=Math.min(nL-1,Math.floor((p-pMin)/lS)); bins[i]+=v; };
+  let totalNot=0;
+  for(let i=0;i<n;i++){
+    const k=velas[i], h=parseFloat(k[2]), l=parseFloat(k[3]), c=parseFloat(k[4]), o=parseFloat(k[1]), vol=parseFloat(k[5]);
+    const q=(k[7]!==undefined&&!isNaN(parseFloat(k[7])))?parseFloat(k[7]):vol*c;
+    if(!(q>0)) continue;
+    const typ=(h+l+c)/3;
+    let buy;
+    if(CFG.REAL_DELTA&&k[9]!==undefined&&vol>0) buy=Math.min(1,Math.max(0,parseFloat(k[9])/vol));
+    else buy=c>=o?0.6:0.4;
+    totalNot+=q;
+    for(const [L,w] of TIERS){
+      const ll=typ*(1-1/L+MM), sl=typ*(1+1/L-MM);
+      if(ll<price&&lowAfter[i]>ll) add(ll,q*buy*w);
+      if(sl>price&&highAfter[i]<sl) add(sl,q*(1-buy)*w);
+    }
+  }
+  if(oiV>0&&totalNot>0){ const f=oiV/totalNot; for(let i=0;i<nL;i++) bins[i]*=f; }
+  return bins;
+}
 async function fetchHM(symbol){
   if(hmCache[symbol]&&Date.now()-hmCache[symbol].ts<60000) return hmCache[symbol].data;
   const pair=symbol+'USDT';
@@ -1143,7 +1205,8 @@ async function fetchHM(symbol){
     const price=parseFloat(kl[kl.length-1][4]);
     const oiV=oi.status==='fulfilled'&&oi.value.openInterest?parseFloat(oi.value.openInterest)*price:0;
     const rP=0.25,pMin=price*(1-rP),pMax=price*(1+rP),nL=24,lS=(pMax-pMin)/nL;
-    const lVs=new Array(nL).fill(0);
+    let lVs=new Array(nL).fill(0);
+    if(CFG.HM_LIQ_MODEL){ lVs=liqModelBins(kl,k4v,price,oiV,pMin,pMax,nL); } else {
     [...k4v,...kl].forEach(k=>{
       const h=parseFloat(k[2]),l=parseFloat(k[3]),v=parseFloat(k[5])*parseFloat(k[4]),r=h-l; if(r===0) return;
       for(let i=0;i<nL;i++){
@@ -1152,6 +1215,7 @@ async function fetchHM(symbol){
       }
     });
     for(let i=0;i<nL;i++){ const lp=pMin+lS*i+lS/2; lVs[i]+=oiV*Math.exp(-Math.abs(lp-price)/price*6)*0.15; }
+    }
     const mx=Math.max(...lVs,1);
     const levels=lVs.map((vol,i)=>{ const lp=pMin+lS*i+lS/2; return{price:lp,vol,n:vol/mx,side:lp>price?'short':'long',d:(lp-price)/price*100}; });
     const sLvl=[...levels].filter(l=>l.side==='short').sort((a,b)=>b.vol-a.vol);
@@ -1282,7 +1346,11 @@ function renderCeluWidget(sym,d,container){
   const n=calcCeluNivel(d);
   const{nivelNum,confianza,estado,tipo,modo,adxTag,fundingTag,whaleTag,adxPct,fundingPct,whalePct,absorcion,agotado}=n;
   const nc=nivelNum===3?'var(--magenta)':nivelNum===2?'var(--yellow)':'var(--green)';
-  const maxLev=nivelNum===3?'25x':nivelNum===2?'15x':'5x';
+  let maxLevN=nivelNum===3?25:nivelNum===2?15:5;
+  // En SHORT el stop natural es el máximo de las últimas 24h: si queda lejos, se baja el apalancamiento
+  // para que un stop no te cueste más de CFG.RIESGO_MARGEN_MAX % del margen.
+  if(modo==='SHORT'&&d.hh24>0&&d.price>0){ const riesgo=(d.hh24*1.01-d.price)/d.price*100; if(riesgo>0) maxLevN=Math.max(1,Math.min(maxLevN,Math.floor(CFG.RIESGO_MARGEN_MAX/riesgo))); }
+  const maxLev=maxLevN+'x';
   const fd=d.funding, fv=fd!==null?(fd>=0?'+':'')+fd.toFixed(4)+'%':'—';
   function pol(deg,r){ const rad=deg*Math.PI/180; return{x:100+r*Math.cos(rad),y:100+r*Math.sin(rad)}; }
   const R=80,startA=-135,endA=135,activeA=startA+(confianza/100)*(endA-startA);
@@ -1339,10 +1407,10 @@ function renderCeluWidget(sym,d,container){
         <div class="celu-metric-card">
           <div class="celu-metric-label">ADX</div>
           <div class="celu-metric-row">
-            <span class="celu-metric-val" style="color:${fCol}">${Math.round(d.adx||20)}</span>
+            <span class="celu-metric-val" style="color:${fCol}">${Math.round(d.adxN||d.adx||20)}</span>
             <span class="celu-metric-tag" style="background:${adxTag==='CLÍMAX ABSOLUTO'?'rgba(255,0,204,.12)':'rgba(0,255,136,.08)'};border:1px solid ${adxTag==='CLÍMAX ABSOLUTO'?'rgba(255,0,204,.5)':'rgba(0,255,136,.35)'};color:${fCol}">${adxTag}</span>
           </div>
-          <div class="celu-spark">${sparkBars(d.adx||20,65,fCol)}</div>
+          <div class="celu-spark">${sparkBars(d.adxN||d.adx||20,65,fCol)}</div>
           <div class="celu-bar-track"><div class="celu-bar-fill" style="width:${adxPct}%;background:${fCol}"></div></div>
         </div>
         <div class="celu-metric-card">
@@ -1521,7 +1589,7 @@ async function fetchAgotData(symbol){
       fetchLiqs(symbol)
     ]);
     const kl=k4.status==='fulfilled'?k4.value:null;
-    let vR=1,sk=50,skP=50,sd=50,adxReal=25,whaleBuyReal=false,cvdDirReal='flat',climax=false,shortLiqs=0;
+    let vR=1,sk=50,skP=50,sd=50,adxReal=25,whaleBuyReal=false,cvdDirReal='flat',climax=false,shortLiqs=0,absorcionR=false,hh24=0,retroceso=0;
     if(kl&&kl.length>=20){
       const vols=kl.map(k=>parseFloat(k[5]));
       const av=vols.slice(-21,-1).reduce((a,b)=>a+b,0)/20;
@@ -1529,7 +1597,10 @@ async function fetchAgotData(symbol){
       const cls=kl.map(k=>parseFloat(k[4]));
       const st=cStochRSI(cls,14,14,3,3); sk=st.k; skP=st.kP||st.k; sd=st.d;
       adxReal=cADX(kl,14);
-      const deltas=kl.map(k=>{ const o=parseFloat(k[1]),c=parseFloat(k[4]),v=parseFloat(k[5]); return c>o?v:c<o?-v:0; });
+      absorcionR=detectAbsorcion(kl).absorcion;
+      hh24=Math.max(...kl.slice(-6).map(k=>parseFloat(k[2])));
+      retroceso=hh24>0?Math.max(0,(hh24-cls[cls.length-1])/hh24*100):0;
+      const deltas=kl.map(k=>velaDelta(k));
       const cvd20=deltas.slice(-20).reduce((a,b)=>a+b,0);
       const cvdPv=deltas.slice(-21,-1).reduce((a,b)=>a+b,0);
       const cvdSm=deltas.slice(-25).reduce((a,b)=>a+b,0)/5;
@@ -1545,9 +1616,9 @@ async function fetchAgotData(symbol){
     const funding=fr.status==='fulfilled'&&fr.value[0]?parseFloat(fr.value[0].fundingRate)*100:null;
     const lv=liq.status==='fulfilled'?liq.value:{sL:0,lL:0,climax:false};
     climax=lv.climax; shortLiqs=lv.sL;
-    const res={vR,funding,stochK:sk,stochKP:skP,stochD:sd,climax,shortLiqs,adxReal,whaleBuyReal,cvdDirReal,ts:Date.now()};
+    const res={vR,funding,stochK:sk,stochKP:skP,stochD:sd,climax,shortLiqs,adxReal,whaleBuyReal,cvdDirReal,absorcion:absorcionR,hh24,retroceso,ts:Date.now()};
     raCache[symbol]=res; return res;
-  }catch(e){ return{vR:1,funding:null,stochK:50,climax:false,shortLiqs:0,adxReal:25,whaleBuyReal:false,cvdDirReal:'flat',ts:Date.now()}; }
+  }catch(e){ return{vR:1,funding:null,stochK:50,climax:false,shortLiqs:0,adxReal:25,whaleBuyReal:false,cvdDirReal:'flat',absorcion:false,hh24:0,retroceso:0,ts:Date.now()}; }
 }
 function detectAgot(tk,ex){
   if(!ex) return false;
@@ -1556,11 +1627,14 @@ function detectAgot(tk,ex){
   if(tk.change24>=20) sc+=2; else if(tk.change24>=10) sc+=1;
   if(ex.vR>=4) sc+=2; else if(ex.vR>=2.5) sc+=1;
   if(ex.funding!==null&&ex.funding>0.05) sc+=2; else if(ex.funding!==null&&ex.funding>0.02) sc+=1;
-  return sc>=4;
+  const viejo=sc>=4;
+  if(!CFG.AGOT_ESTRICTO) return viejo;
+  // misma definición que el gatillo y el widget (calcAgotado), así el badge AGOTADO y el GATILLO nunca se contradicen
+  return calcAgotado({stochK:ex.stochK,change24:tk.change24,absorcion:ex.absorcion,cvdDir:ex.cvdDirReal,retroceso:ex.retroceso});
 }
 function calcCeluNivelFromRace(tk,ex){
   if(!ex) return{nivelNum:1,confianza:30,tipo:'N/A',modo:'SHORT'};
-  const d={funding:ex.funding,adx:ex.adxReal||25,vRatio:ex.vR||1,absorcion:false,stochK:ex.stochK||50,stochKP:ex.stochKP||50,change24:tk.change24,cvdDir:ex.cvdDirReal||'flat',whale:ex.whaleBuyReal?'buy':'neutral',wBR:ex.whaleBuyReal||false,climax:ex.climax||false,shortLiqs:ex.shortLiqs||0};
+  const d={funding:ex.funding,adx:ex.adxReal||25,adxN:ex.adxReal||25,vRatio:ex.vR||1,absorcion:ex.absorcion||false,retroceso:ex.retroceso||0,hh24:ex.hh24||0,price:tk.price,stochK:ex.stochK||50,stochKP:ex.stochKP||50,change24:tk.change24,cvdDir:ex.cvdDirReal||'flat',whale:ex.whaleBuyReal?'buy':'neutral',wBR:ex.whaleBuyReal||false,climax:ex.climax||false,shortLiqs:ex.shortLiqs||0};
   return calcCeluNivel(d);
 }
 function barColor(ch){ if(ch>=20) return'#00ff88'; if(ch>=10) return'#00cc66'; if(ch>=3) return'#ffd700'; if(ch>=0) return'#44aa66'; if(ch>=-5) return'#ff6b00'; return'#ff3355'; }
@@ -1602,6 +1676,9 @@ function renderRace(data,extraMap){
       else if(nivelNum===2){ stH=`<span class="race-cat-badge cat-n2">⚠ N2 — ${tipo}</span>`; }
       else{ stH=`<span class="race-cat-badge cat-n1">N1 — ${tipo}</span>`; if(isAg) stH+='<br><span class="race-cat-badge cat-agotado" style="margin-top:2px">AGOTADO</span>'; }
     }else{ stH='<span class="race-cat-badge cat-loser">▼ LOSER</span>'; }
+    if(isW&&!isCl&&nivelNum>=2&&isAg) stH+='<br><span class="race-cat-badge cat-agotado" style="margin-top:2px">AGOTADO</span>';
+    const gat=isW?evalGatillo(tk,ex,nv):null;
+    if(gat) stH+=`<br><span class="race-cat-badge cat-n3" style="margin-top:2px" title="Stop sobre máximo 24h · TP 1.5R">🎯 GATILLO · SL ${fmtP(gat.stop)} · ${gat.lev}x</span>`;
     let spikeBadge='';
     if(isW&&tk.change24>=100&&nivelNum>=2) spikeBadge=`<span style="font-size:8px;font-family:'Barlow Condensed',sans-serif;font-weight:700;color:var(--spike);background:rgba(255,149,0,.1);border:1px solid rgba(255,149,0,.4);padding:1px 5px;margin-top:2px;display:inline-block">🔥 SPIKE ZONE</span>`;
     const confBadge=isW&&nivelNum>=2?`<span style="font-size:8px;color:${nivelNum===3?'var(--magenta)':'var(--yellow)'};font-family:'Barlow Condensed',sans-serif;font-weight:700">${confianza}%</span>`:'';
@@ -1647,9 +1724,11 @@ async function runRace(){
   try{
     const data=await fetchAllTickers(); raceData=data;
     const top=data.slice(0,100);
-    const exR=await Promise.all(top.map(t=>fetchAgotData(t.symbol)));
-    const em={}; top.forEach((t,i)=>{ em[t.symbol]=exR[i]; });
+    const exR=await mapLimit(top,8,t=>fetchAgotData(t.symbol));   // antes: 100 símbolos en ráfaga
+    const em={}; top.forEach((t,i)=>{ em[t.symbol]=exR[i]||null; });
     renderRace(data,em); startRaceCD();
+    logRaceEvents(data,em).catch(e=>console.warn('registro top1:',e));
+    evaluarLog().catch(()=>{});
   }catch(e){ document.getElementById('race-list').innerHTML='<div class="race-empty">Error: '+e.message+'</div>'; startRaceCD(); }
   if(btn){ btn.textContent='↺ NOW'; btn.disabled=false; }
   raceRunning=false;
@@ -2056,6 +2135,164 @@ async function runMega(){
   megaRunning=false; megaCdStart();
 }
 // ══════════════════════════════════════════════════
+// GATILLO SHORT + REGISTRO AUTOMÁTICO (top 1/3) — v4.1
+// El registro guarda un snapshot cuando un token llega al top 1 / top 3 y cuando se dispara el gatillo,
+// y después completa SOLO qué pasó (máximo, mínimo, precio a 1/4/12/24h, SL/TP simulado) pidiendo
+// velas de 5m a Binance. Así los resultados quedan completos aunque la pestaña haya estado cerrada.
+// Se exporta con el botón ⬇ LOG TOP1 de la pestaña Diario.
+// ══════════════════════════════════════════════════
+let top1Log=lsGet(K.top1Log,[]), logPrevPos={}, evalLogRunning=false;
+function saveTop1Log(){ if(top1Log.length>1500) top1Log=top1Log.slice(0,1500); lsSet(K.top1Log,top1Log); }
+function logReciente(sym,evento,horas){ const lim=Date.now()-horas*3600000; return top1Log.some(e=>e.sym===sym&&e.evento===evento&&e.ts>lim); }
+async function mapLimit(items,limit,fn){
+  const out=new Array(items.length); let idx=0;
+  async function w(){ while(idx<items.length){ const my=idx++; try{ out[my]=await fn(items[my],my); }catch(e){ out[my]=null; } await new Promise(r=>setTimeout(r,40)); } }
+  await Promise.all(Array.from({length:Math.min(limit,items.length)},w));
+  return out;
+}
+// Lógica ORIGINAL de niveles SHORT (bandas) y de AGOTADO de la Carrera, solo para comparar en el backtest
+function nivelViejoShort(funding,adx,vRatio,abs){
+  const f=funding||0;
+  const vFn3=f>0.05, vFn2=f>0.001&&f<=0.05, vAn3=adx>=50, vAn2=adx>=30&&adx<50, vWn3=vRatio>=3, vWn2=vRatio>=1.5&&vRatio<3;
+  if(vFn3&&vAn3&&(vWn3||abs)) return 3;
+  if((vFn2&&vAn2&&vWn2)||(vFn3&&(vAn2||vAn3)&&!vWn2)||(vFn2&&vAn2&&!vWn2)) return 2;
+  return 1;
+}
+function agotadoViejoRace(tk,ex){
+  if(!ex) return false;
+  let sc=0;
+  if(ex.stochK>=90) sc+=3; else if(ex.stochK>=75) sc+=1;
+  if(tk.change24>=20) sc+=2; else if(tk.change24>=10) sc+=1;
+  if(ex.vR>=4) sc+=2; else if(ex.vR>=2.5) sc+=1;
+  if(ex.funding!==null&&ex.funding>0.05) sc+=2; else if(ex.funding!==null&&ex.funding>0.02) sc+=1;
+  return sc>=4;
+}
+// GATILLO: N2+ en SHORT, sin squeeze en curso (liquidaciones de shorts), agotamiento confirmado
+// y señal de giro (absorción CVD o CVD vendedor). Stop = máximo 24h +1%; TP = 1.5R.
+function evalGatillo(tk,ex,nv){
+  if(!ex||!nv||nv.modo!=='SHORT'||nv.nivelNum<2) return null;
+  if(ex.climax) return null;
+  const giro=!!ex.absorcion||ex.cvdDirReal==='down';
+  const agot=calcAgotado({stochK:ex.stochK,change24:tk.change24,absorcion:ex.absorcion,cvdDir:ex.cvdDirReal,retroceso:ex.retroceso});
+  if(!(giro&&agot)) return null;
+  const hh=ex.hh24;
+  if(!hh||hh<=tk.price) return null;
+  const stop=hh*1.01, riesgo=(stop-tk.price)/tk.price*100;
+  const nivLev=nv.nivelNum===3?25:15;
+  const lev=Math.max(1,Math.min(nivLev,Math.floor(CFG.RIESGO_MARGEN_MAX/riesgo)));
+  const tp=tk.price-(stop-tk.price)*1.5;
+  return{stop,riesgo,lev,tp};
+}
+function avisarGatillo(tk,nv,pos,g){
+  const det='#'+pos+' +'+tk.change24.toFixed(1)+'% · N'+nv.nivelNum+' · SL '+fmtP(g.stop)+' (+'+g.riesgo.toFixed(1)+'%) · TP '+fmtP(g.tp)+' · lev '+g.lev+'x';
+  addAlert('gatillo',tk.symbol,det,tk.price);
+  try{ if('Notification'in window&&Notification.permission==='granted') new Notification('🎯 GATILLO SHORT '+tk.symbol,{body:det}); }catch(e){}
+  sendWhatsAppAlert('🎯 GATILLO SHORT: '+tk.symbol+'\nPrecio: '+fmtP(tk.price)+'\n'+det);
+}
+async function hmResumen(sym){
+  try{
+    const h=await fetchHM(sym); if(!h) return {};
+    let s=0,l=0; h.levels.forEach(x=>{ if(x.side==='short') s+=x.vol; else l+=x.vol; });
+    const t=(s+l)||1;
+    return{hmPctShort:Math.round(s/t*100),wsP:h.ws?h.ws.price:'',wsV:h.ws?Math.round(h.ws.vol):'',wlP:h.wl?h.wl.price:'',wlV:h.wl?Math.round(h.wl.vol):''};
+  }catch(e){ return {}; }
+}
+async function registrarEvento(evento,tk,ex,nv,pos,g,llegada){
+  const hm=await hmResumen(tk.symbol);
+  top1Log.unshift({
+    id:Date.now()+'-'+tk.symbol, ts:Date.now(), fecha:new Date().toLocaleString('es-AR'), sym:tk.symbol, evento, pos, llegada:!!llegada,
+    price:tk.price, ch24:+tk.change24.toFixed(2), funding:ex.funding, adx4h:+(ex.adxReal||0).toFixed(1), vR:+(ex.vR||0).toFixed(2), stochK:+(ex.stochK||0).toFixed(1),
+    cvdDir:ex.cvdDirReal, abs:!!ex.absorcion, climax:!!ex.climax, liqShort5m:Math.round(ex.shortLiqs||0), retro:+(ex.retroceso||0).toFixed(2), hh24:ex.hh24||'',
+    nivel:nv.nivelNum, conf:nv.confianza, nivelV1:nivelViejoShort(ex.funding,ex.adxReal||25,ex.vR||1,false),
+    agotV1:agotadoViejoRace(tk,ex),
+    agotV2:calcAgotado({stochK:ex.stochK,change24:tk.change24,absorcion:ex.absorcion,cvdDir:ex.cvdDirReal,retroceso:ex.retroceso}),
+    gatillo:!!g, stopGat:g?g.stop:'', tpGat:g?g.tp:'', levGat:g?g.lev:'',
+    hmPctShort:hm.hmPctShort??'', wsP:hm.wsP??'', wsV:hm.wsV??'', wlP:hm.wlP??'', wlV:hm.wlV??'',
+    closed:false, evalTs:0
+  });
+}
+async function logRaceEvents(data,em){
+  if(!data||!data.length||!em) return;
+  const top=data.slice(0,CFG.GATILLO_MAX_POS);
+  let nuevo=false;
+  for(let i=0;i<top.length;i++){
+    const tk=top[i], pos=i+1, ex=em[tk.symbol];
+    if(!ex||tk.change24<=0) continue;
+    const prev=logPrevPos[tk.symbol];
+    const nv=calcCeluNivelFromRace(tk,ex);
+    let evento=null;
+    if(pos===1&&!logReciente(tk.symbol,'top1',24)) evento='top1';
+    else if(pos>=2&&pos<=CFG.LOG_TOP&&!logReciente(tk.symbol,'top1',24)&&!logReciente(tk.symbol,'top3',24)) evento='top3';
+    if(evento){
+      // llegada=true → lo vimos entrar al top desde afuera (precio de entrada fiel). false → ya estaba arriba al abrir la página.
+      const llegada=prev!==undefined&&prev>(evento==='top1'?1:CFG.LOG_TOP);
+      await registrarEvento(evento,tk,ex,nv,pos,null,llegada); nuevo=true;
+    }
+    const g=evalGatillo(tk,ex,nv);
+    if(g&&!logReciente(tk.symbol,'gatillo',12)){
+      await registrarEvento('gatillo',tk,ex,nv,pos,g,true); nuevo=true;
+      avisarGatillo(tk,nv,pos,g);
+    }
+  }
+  const np={}; data.forEach((t,i)=>{ np[t.symbol]=i+1; }); logPrevPos=np;
+  if(nuevo) saveTop1Log();
+}
+// Completa los resultados de cada evento con velas de 5m desde el momento del evento (hasta 48h)
+async function evaluarLog(){
+  if(evalLogRunning) return; evalLogRunning=true;
+  try{
+    let cambios=false; const ahora=Date.now();
+    for(const e of top1Log){
+      if(e.closed||ahora-(e.evalTs||0)<5*60000) continue;
+      e.evalTs=ahora;
+      let kl;
+      try{
+        const r=await fetch('https://fapi.binance.com/fapi/v1/klines?symbol='+e.sym+'USDT&interval=5m&startTime='+e.ts+'&limit=600');
+        if(!r.ok) continue; kl=await r.json();
+      }catch(err){ continue; }
+      if(!Array.isArray(kl)||!kl.length) continue;
+      const p0=e.price; let maxH=-Infinity,maxT=e.ts,minL=Infinity,minT=e.ts;
+      let up10=null,up20=null,dn10=null,dn20=null,simF=null,simG=null;
+      const stopG=e.stopGat||null, tpG=e.tpGat||null;
+      for(const k of kl){
+        const t=k[0], h=parseFloat(k[2]), l=parseFloat(k[3]), hrs=Math.max(0,(t-e.ts)/3600000);
+        if(h>maxH){ maxH=h; maxT=t; } if(l<minL){ minL=l; minT=t; }
+        if(up10===null&&h>=p0*1.10) up10=hrs;
+        if(up20===null&&h>=p0*1.20) up20=hrs;
+        if(dn10===null&&l<=p0*0.90) dn10=hrs;
+        if(dn20===null&&l<=p0*0.80) dn20=hrs;
+        // simulación de short (si en una misma vela toca ambos, se cuenta SL: criterio conservador)
+        if(simF===null){ if(h>=p0*1.10) simF='SL'; else if(l<=p0*0.90) simF='TP'; }
+        if(stopG&&simG===null){ if(h>=stopG) simG='SL'; else if(l<=tpG) simG='TP'; }
+      }
+      for(const [hz,key] of [[1,'p1h'],[4,'p4h'],[12,'p12h'],[24,'p24h']]){
+        const target=e.ts+hz*3600000; if(target>ahora) continue;
+        let px=null; for(const k of kl){ if(k[0]<=target) px=parseFloat(k[4]); else break; }
+        if(px!==null) e[key]=+((px-p0)/p0*100).toFixed(2);
+      }
+      e.maxUp=+((maxH-p0)/p0*100).toFixed(2); e.maxUpH=+((maxT-e.ts)/3600000).toFixed(2);
+      e.maxDn=+((minL-p0)/p0*100).toFixed(2); e.maxDnH=+((minT-e.ts)/3600000).toFixed(2);
+      e.up10H=up10===null?'':+up10.toFixed(2); e.up20H=up20===null?'':+up20.toFixed(2);
+      e.dn10H=dn10===null?'':+dn10.toFixed(2); e.dn20H=dn20===null?'':+dn20.toFixed(2);
+      const cerrado=ahora-e.ts>=48*3600000;
+      e.simFijo=simF||(cerrado?'EXPIRADO':'ABIERTO');
+      e.simGat=stopG?(simG||(cerrado?'EXPIRADO':'ABIERTO')):'';
+      if(cerrado) e.closed=true;
+      cambios=true;
+      await new Promise(r=>setTimeout(r,200));
+    }
+    if(cambios) saveTop1Log();
+  }finally{ evalLogRunning=false; }
+}
+function exportTop1Log(){
+  if(!top1Log.length){ showToast('Registro vacío · dejá la página abierta y se llena solo'); return; }
+  const cols=['fecha','ts','sym','evento','pos','llegada','price','ch24','funding','adx4h','vR','stochK','cvdDir','abs','climax','liqShort5m','retro','hh24','nivel','conf','nivelV1','agotV1','agotV2','gatillo','stopGat','tpGat','levGat','hmPctShort','wsP','wsV','wlP','wlV','p1h','p4h','p12h','p24h','maxUp','maxUpH','maxDn','maxDnH','up10H','up20H','dn10H','dn20H','simFijo','simGat','closed'];
+  const rows=[...top1Log].sort((a,b)=>a.ts-b.ts).map(e=>cols.map(c=>e[c]===undefined||e[c]===null?'':e[c]));
+  const csv=[cols,...rows].map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\n');
+  const a=document.createElement('a'); a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(csv); a.download='log_top1_'+new Date().toISOString().split('T')[0]+'.csv'; a.click();
+  showToast('Log exportado · '+top1Log.length+' eventos · '+top1Log.filter(e=>e.closed).length+' cerrados');
+}
+// ══════════════════════════════════════════════════
 // DIARIO
 // ══════════════════════════════════════════════════
 function saveDiario(){ lsSet(K.diario,diarioRows); }
@@ -2148,7 +2385,7 @@ function flashSc(color){
   el.style.background=color==='green'?'rgba(0,255,136,.07)':color==='magenta'?'rgba(255,0,204,.1)':'rgba(255,51,85,.07)';
   el.classList.add('show'); setTimeout(()=>el.classList.remove('show'),300);
 }
-const alBadgeMap={wlong:['al-wlong','W▲ LONG'],wshort:['al-wshort','W▼ SHORT'],agotado:['al-agotado','⚠ AGOTADO'],absorcion:['al-absorcion','🔄 ABSORCIÓN CVD'],climax:['al-climax','💀 CLIMAX SHORT TRAP'],mecanico:['al-mecanico','⚡ OI MECÁNICO'],'nivel-n2':['al-n2','⚡ SUBIÓ A N2'],'nivel-n3':['al-n3','🔥 SUBIÓ A N3'],'mega-entrada':['al-mega','🚀 MEGA ENTRADA']};
+const alBadgeMap={wlong:['al-wlong','W▲ LONG'],wshort:['al-wshort','W▼ SHORT'],agotado:['al-agotado','⚠ AGOTADO'],absorcion:['al-absorcion','🔄 ABSORCIÓN CVD'],climax:['al-climax','💀 CLIMAX SHORT TRAP'],mecanico:['al-mecanico','⚡ OI MECÁNICO'],'nivel-n2':['al-n2','⚡ SUBIÓ A N2'],'nivel-n3':['al-n3','🔥 SUBIÓ A N3'],'mega-entrada':['al-mega','🚀 MEGA ENTRADA'],gatillo:['al-n3','🎯 GATILLO SHORT']};
 function addAlert(type,sym,detail,price){
   const ts=new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
   alertHist.unshift({type,sym,detail,price,ts,id:Date.now()});
@@ -2217,6 +2454,7 @@ connectLiqWS();
 if('Notification'in window&&Notification.permission==='default') Notification.requestPermission();
 setTimeout(()=>{ runScan(); setRefresh(); },400);
 preloadMegaFromJson();
+if(CFG.AUTO_RACE){ raceInit=true; setTimeout(()=>runRace(),3000); setInterval(()=>runRace(),30000); }
 </script>
 </body>
 </html>
