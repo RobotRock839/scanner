@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>LIQSCAN v4 CELU+ SPIKE — Binance Futures</title>
+<title>LIQSCAN v5 CELU+ ESTRATEGIA — Binance Futures</title>
 <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow+Condensed:wght@400;600;700;900&display=swap" rel="stylesheet">
 <style>
 /* ═══════════ VARIABLES ═══════════ */
@@ -177,6 +177,24 @@ td.r{text-align:right;}
 .spike-inactive-msg{font-family:"Barlow Condensed",sans-serif;font-size:10px;color:var(--text3);letter-spacing:1px;padding:6px 0;}
 .spike-loading{font-size:10px;color:var(--spike);letter-spacing:2px;display:flex;align-items:center;gap:8px;}
 .spike-note{margin-top:8px;font-family:"Barlow Condensed",sans-serif;font-size:9px;color:var(--text3);letter-spacing:.5px;line-height:1.5;}
+/* ═══════════ ESTRATEGIA SHORT TOP 1 ═══════════ */
+.est-card{background:#050508;border:1px solid var(--border2);border-left:3px solid var(--cyan);padding:10px 12px;width:100%;margin-top:8px;text-align:left;}
+.est-title{font-family:"Barlow Condensed",sans-serif;font-weight:900;font-size:12px;letter-spacing:2px;color:var(--cyan);margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.est-row{display:flex;justify-content:space-between;gap:8px;font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border);}
+.est-k{color:var(--text3);font-weight:600;letter-spacing:1px;}
+.est-ok{color:var(--green);} .est-no{color:var(--red);}
+.est-state{font-size:10px;padding:2px 8px;border:1px solid var(--border2);color:var(--text2);}
+.est-state-ZONA{color:var(--yellow);border-color:var(--yellow);}
+.est-state-GATILLO{color:#fff;border:2px solid var(--magenta);background:rgba(255,0,204,.2);animation:pulse .9s infinite;}
+.est-dec{margin-top:8px;padding:8px 10px;font-family:"Barlow Condensed",sans-serif;font-weight:900;font-size:13px;letter-spacing:1.5px;border:1px solid var(--border2);}
+.est-dec-no{color:var(--text3);} .est-dec-wait{color:var(--text2);}
+.est-dec-alert{color:var(--yellow);border-color:var(--yellow);background:rgba(255,215,0,.06);}
+.est-dec-go{color:var(--green);border-color:var(--green);background:rgba(0,255,136,.07);}
+.est-dec-go3{color:#fff;border:2px solid var(--magenta);background:rgba(255,0,204,.18);animation:pulse 1.2s infinite;}
+.est-mx{width:100%;border-collapse:collapse;margin-top:8px;font-size:10px;}
+.est-mx th{font-size:8px;letter-spacing:2px;padding:4px 6px;color:var(--text3);border-bottom:1px solid var(--border2);}
+.est-mx td{padding:4px 6px;border-bottom:1px solid var(--border);color:var(--text3);white-space:normal;font-family:"Barlow Condensed",sans-serif;font-weight:700;}
+.est-mx tr.est-cur td{color:var(--cyan);background:rgba(0,229,255,.08);}
 /* ═══════════ ALERT PANEL ═══════════ */
 #alert-flash{position:fixed;inset:0;pointer-events:none;z-index:9998;opacity:0;transition:opacity .1s;}
 #alert-flash.show{opacity:1;}
@@ -387,7 +405,7 @@ td.r{text-align:right;}
 </div>
 <!-- HEADER -->
 <header>
-  <div class="logo">LIQ<span>SCAN</span> // BINANCE FUTURES <sup>v4 CELU+ SPIKE</sup></div>
+  <div class="logo">LIQ<span>SCAN</span> // BINANCE FUTURES <sup>v5 CELU+ ESTRATEGIA</sup></div>
   <div class="status-bar">
     <span><span class="dot"></span>LIVE DATA</span>
     <span id="ts-header">--:--:--</span>
@@ -601,7 +619,14 @@ const CFG = {
   AUTO_RACE:true,           // la Carrera corre en segundo plano aunque estés en otra pestaña (necesario para el registro)
   LOG_TOP:3,                // registra los tokens que entran al top N
   GATILLO_MAX_POS:10,       // el gatillo se evalúa en los primeros N del ranking
-  RIESGO_MARGEN_MAX:25      // % máximo de margen que querés perder si salta el stop (limita el apalancamiento sugerido)
+  RIESGO_MARGEN_MAX:25,     // % máximo de margen que querés perder si salta el stop (limita el apalancamiento sugerido)
+  // ── Estrategia Short TOP 1 (4H › 1H › 15m)
+  EST_PUMP_MIN:30,          // % mínimo de pump en 30 velas 4H para considerar el short
+  EST_TOL4:1.0,             // % de tolerancia para "cerca de la oferta 4H"
+  EST_ZONE_BARS:24,         // velas de 15m hacia atrás donde cuenta el toque de zona (6h)
+  EST_CHOCH_BARS:8,         // velas de 15m hacia atrás donde cuenta el CHoCH (2h)
+  EST_OB_BODY:1.0,          // OB bajista: cuerpo >= x ATR(14) 1H
+  EST_BTC_UP:3.0            // % de BTC en 24h a partir del cual se advierte "BTC fuerte"
 };
 function lsGet(k, fallback=null){ try{ const v=localStorage.getItem(k); return v?JSON.parse(v):fallback; }catch(e){ return fallback; } }
 function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
@@ -1385,22 +1410,10 @@ function renderCeluWidget(sym,d,container){
     </div>
     <div class="celu-body">
       <div class="celu-gauge-wrap">
-        <svg class="celu-gauge-svg" viewBox="18 25 165 95">
-          <defs><filter id="cg-${sym}"><feGaussianBlur stdDeviation="3" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
-          <text x="100" y="45" fill="rgba(200,200,224,.35)" font-family="Barlow Condensed,sans-serif" font-size="6.5" font-weight="600" text-anchor="middle" letter-spacing="2">${modo==='LONG'?'ACUMULACIÓN / SPRING':'AGOTAMIENTO / ABSORCIÓN'}</text>
-          <path d="${arcBg}" fill="none" stroke="#16162a" stroke-width="11" stroke-linecap="round"/>
-          ${segPaths}
-          ${arcActive?`<path d="${arcActive}" fill="none" stroke="${nc}" stroke-width="11" stroke-linecap="round" filter="url(#cg-${sym})"/>`:''}
-          ${lblPaths}
-          <line x1="100" y1="100" x2="${needleX}" y2="${needleY}" stroke="${nc}" stroke-width="2.5" stroke-linecap="round" filter="url(#cg-${sym})"/>
-          <circle cx="100" cy="100" r="5.5" fill="#08080f" stroke="${nc}" stroke-width="1.5"/>
-          <circle cx="100" cy="100" r="2.5" fill="${nc}"/>
-          <text x="100" y="114" fill="rgba(180,180,200,.4)" font-family="Barlow Condensed,sans-serif" font-size="5.5" text-anchor="middle" letter-spacing="1">MAX RECO. LEVERAGE:</text>
-          <text x="100" y="124" fill="${nc}" font-family="Barlow Condensed,sans-serif" font-size="9" font-weight="900" text-anchor="middle">[${maxLev}]</text>
-        </svg>
-        <div class="celu-gauge-label" style="color:${nc}">CONFIANZA: ${confianza}% (N${nivelNum})</div>
+                <div class="celu-gauge-label" style="color:${nc}">CONFIANZA: ${confianza}% (N${nivelNum})</div>
         <div class="celu-gauge-nivel" style="border:1px solid ${nc};color:${nc}">${nivelNum===3?(modo==='LONG'?'N3 — LONG PREMIUM':'N3 — SHORT PREMIUM'):nivelNum===2?(modo==='LONG'?'N2 — LONG ESTÁNDAR':'N2 — TRADE ESTÁNDAR'):(modo==='LONG'?'N1 — LONG DÉBIL':'N1 — SEÑAL DÉBIL')}</div>
         <div class="celu-estado-box celu-estado-n${nivelNum}">${estado.map(l=>'<div>'+l+'</div>').join('')}</div>
+        <div id="est-${sym}"></div>
         <div class="celu-lev"><span class="celu-lev-label">MAX RECO. LEVERAGE:</span><span class="celu-lev-val">[${maxLev}]</span></div>
       </div>
       <div class="celu-metrics">
@@ -1452,10 +1465,137 @@ function renderCeluWidget(sym,d,container){
     </div>
   </div>`;
   renderSpike(spikeCid, sym, d.price, d.change24||0);
+  renderEstrategia(sym,d,n);
 }
 // ══════════════════════════════════════════════════
 // ALERTAS NIVEL UP
 // ══════════════════════════════════════════════════
+// ══════════════════════════════════════════════════
+// ESTRATEGIA SHORT TOP 1 (4H › 1H › 15m) — reemplaza al velocímetro
+// Nivel N1/N2/N3 = QUÉ TAN AGOTADO está el token (lo que ya calculaba CELU).
+// Esta capa agrega DÓNDE (zona 4H/1H) y CUÁNDO (CHoCH 15m) y devuelve una decisión.
+// ══════════════════════════════════════════════════
+const estCache={}, estCopy={};
+// último pivote confirmado hasta la barra 'end' (inclusive). mode 'h' = alto, 'l' = bajo. Devuelve índice o -1
+function pivAt(arr,end,len,mode){
+  for(let i=end-len;i>=len;i--){
+    let ok=true;
+    for(let j=1;j<=len;j++){
+      if(mode==='h'){ if(arr[i-j]>=arr[i]||arr[i+j]>arr[i]){ ok=false; break; } }
+      else{ if(arr[i-j]<=arr[i]||arr[i+j]<arr[i]){ ok=false; break; } }
+    }
+    if(ok) return i;
+  }
+  return -1;
+}
+async function fetchEstrategia(symbol){
+  const cc=estCache[symbol]; if(cc&&Date.now()-cc.ts<60000) return cc.data;
+  const base='https://fapi.binance.com/fapi/v1/klines?symbol='+symbol+'USDT';
+  try{
+    const [r4,r1,r15]=await Promise.all([fwr(base+'&interval=4h&limit=60'),fwr(base+'&interval=1h&limit=120'),fwr(base+'&interval=15m&limit=120')]);
+    if(!Array.isArray(r4)||!Array.isArray(r1)||!Array.isArray(r15)||r4.length<35||r1.length<40||r15.length<40) return null;
+    const P=a=>({o:a.map(k=>+k[1]),h:a.map(k=>+k[2]),l:a.map(k=>+k[3]),c:a.map(k=>+k[4])});
+    const k4=P(r4), k1=P(r1), k15=P(r15);
+    const price=k15.c[k15.c.length-1];
+    // ── 4H: pump real + oferta (último pivote alto)
+    const n4=k4.c.length;
+    const pump=(Math.max(...k4.h.slice(-6))/Math.min(...k4.l.slice(-30))-1)*100;
+    const ip4=pivAt(k4.h,n4-1,3,'h'), lvl4=ip4>=0?k4.h[ip4]:null;
+    // ── 1H: FVG bajista, OB bajista, liquidez (máximo)
+    const n1=k1.c.length;
+    let trs=0; for(let i=n1-14;i<n1;i++){ trs+=Math.max(k1.h[i]-k1.l[i],Math.abs(k1.h[i]-k1.c[i-1]),Math.abs(k1.l[i]-k1.c[i-1])); }
+    const atr=trs/14;
+    let fvg=null, ob=null;
+    for(let i=n1-2;i>=n1-40&&i>=2;i--){
+      if(!fvg&&k1.h[i]<k1.l[i-2]&&k1.c[i-1]<k1.o[i-1]) fvg={top:k1.l[i-2],bot:k1.h[i]};
+      if(!ob&&k1.c[i-1]>k1.o[i-1]&&k1.c[i]<k1.l[i-1]&&(k1.o[i]-k1.c[i])>=CFG.EST_OB_BODY*atr) ob={top:k1.h[i-1],bot:k1.l[i-1]};
+      if(fvg&&ob) break;
+    }
+    const il=pivAt(k1.h,n1-2,3,'h'), liq=il>=0?k1.h[il]:null;
+    // ── 15m: ¿tocó zona en las últimas N velas? ¿hubo CHoCH bajista reciente?
+    const n15=k15.c.length, tags=new Set();
+    for(let j=Math.max(0,n15-CFG.EST_ZONE_BARS);j<n15;j++){
+      if(fvg&&k15.h[j]>=fvg.bot&&k15.l[j]<=fvg.top) tags.add('FVG 1H');
+      if(ob&&k15.h[j]>=ob.bot&&k15.l[j]<=ob.top) tags.add('OB 1H');
+      if(liq&&k15.h[j]>liq&&k15.c[j]<liq) tags.add('BARRIDO 1H');
+      if(lvl4&&k15.h[j]>=lvl4*(1-CFG.EST_TOL4/100)) tags.add('OFERTA 4H');
+    }
+    let choch=false, chochAgo=null;
+    for(let j=n15-2;j>=n15-1-CFG.EST_CHOCH_BARS&&j>=8;j--){   // solo velas cerradas
+      const ip=pivAt(k15.l,j-1,3,'l'); if(ip<0) continue;
+      const sw=k15.l[ip];
+      if(k15.c[j]<sw&&k15.c[j-1]>=sw){ choch=true; chochAgo=n15-1-j; break; }
+    }
+    const pumpOk=pump>=CFG.EST_PUMP_MIN, zoneHit=tags.size>0;
+    const estado=(pumpOk&&zoneHit&&choch)?'GATILLO':(zoneHit?'ZONA':'LEJOS');
+    const data={price,pump,pumpOk,lvl4,dist4:lvl4?(lvl4-price)/price*100:null,fvg,ob,liq,tags:[...tags],zoneHit,choch,chochAgo,estado};
+    estCache[symbol]={ts:Date.now(),data}; return data;
+  }catch(e){ return null; }
+}
+async function btcFuerte(){
+  const c=estCache.__btc; if(c&&Date.now()-c.ts<120000) return c.v;
+  try{
+    const r=await fwr('https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=4h&limit=8');
+    const cl=r.map(k=>+k[4]); const ch=(cl[cl.length-1]/cl[cl.length-7]-1)*100;
+    const v={ch,fuerte:ch>=CFG.EST_BTC_UP}; estCache.__btc={ts:Date.now(),v}; return v;
+  }catch(e){ return null; }
+}
+const EST_MATRIX=[
+  ['N2 / N3','Lejos de zona','ESPERAR'],
+  ['N2 / N3','En zona 4H/1H, sin CHoCH','ALERTA · sin entrar'],
+  ['N2','Zona + CHoCH 15m','ENTRADA · tamaño chico'],
+  ['N3','Zona + CHoCH 15m','ENTRADA · tamaño completo'],
+  ['N1 / LONG','—','NO OPERAR SHORT']
+];
+function decisionEstrategia(nv,est,btc){
+  const N=nv.nivelNum;
+  let row,txt,cls;
+  if(nv.modo!=='SHORT'||N<2){ row=4; txt='NO OPERAR SHORT'; cls='no'; }
+  else if(!est.pumpOk){ row=0; txt='SIN PUMP REAL (+'+est.pump.toFixed(0)+'% < '+CFG.EST_PUMP_MIN+'%) · ESPERAR'; cls='wait'; }
+  else if(est.estado==='LEJOS'){ row=0; txt='ESPERAR · LEJOS DE ZONA'; cls='wait'; }
+  else if(est.estado==='ZONA'){ row=1; txt='ALERTA · ESPERAR CHoCH 15m'; cls='alert'; }
+  else if(N===2){ row=2; txt='ENTRADA · TAMAÑO CHICO'; cls='go'; }
+  else{ row=3; txt='ENTRADA · TAMAÑO COMPLETO'; cls='go3'; }
+  if(btc&&btc.fuerte&&(row===2||row===3)) txt+=' · ⚠ BTC +'+btc.ch.toFixed(1)+'% 24h: REDUCIR O ESPERAR';
+  return{row,txt,cls};
+}
+async function estResumen(tk,nv){
+  try{
+    const e=await fetchEstrategia(tk.symbol); if(!e) return {};
+    const b=await btcFuerte(); const dec=decisionEstrategia(nv,e,b);
+    return{estPump:+e.pump.toFixed(1),estZona:e.tags.join('+'),estChoch:e.choch,estEstado:e.estado,estDecision:dec.txt,btc24:b?+b.ch.toFixed(2):''};
+  }catch(err){ return {}; }
+}
+function copiarParaPine(sym){
+  const t=estCopy[sym]; if(!t) return;
+  try{ navigator.clipboard.writeText(t).then(()=>showToast('Copiado · pegalo en los ajustes del indicador')); }
+  catch(e){ showToast(t); }
+}
+async function renderEstrategia(sym,d,n){
+  const el=document.getElementById('est-'+sym); if(!el) return;
+  el.innerHTML='<div class="est-card"><div class="est-title">🎯 ESTRATEGIA SHORT TOP 1 · 4H › 1H › 15m</div><div class="spike-loading"><span class="spinner"></span>Leyendo 4H, 1H y 15m...</div></div>';
+  const [est,btc]=await Promise.all([fetchEstrategia(sym),btcFuerte()]);
+  if(!est){ el.innerHTML='<div class="est-card"><div class="est-title">🎯 ESTRATEGIA SHORT TOP 1</div><div class="spike-inactive-msg">No se pudieron leer las velas (API)</div></div>'; return; }
+  const dec=decisionEstrategia(n,est,btc);
+  const ok=(b,t)=>'<span class="'+(b?'est-ok':'est-no')+'">'+(b?'✔ ':'✖ ')+t+'</span>';
+  const rows=[
+    ['4H · Pump real', ok(est.pumpOk,'+'+est.pump.toFixed(0)+'% (mín '+CFG.EST_PUMP_MIN+'%)')],
+    ['4H · Oferta', est.lvl4?fmtP(est.lvl4)+' <span class="est-k">('+(est.dist4>=0?'+':'')+est.dist4.toFixed(1)+'%)</span>':'<span class="est-k">—</span>'],
+    ['1H · Zona', est.zoneHit?ok(true,est.tags.join(' · ')):ok(false,'sin toque reciente')],
+    ['15m · CHoCH', est.choch?ok(true,'hace '+est.chochAgo+' velas'):ok(false,'esperando')],
+    ['BTC 24h', btc?ok(!btc.fuerte,(btc.ch>=0?'+':'')+btc.ch.toFixed(1)+'%'+(btc.fuerte?' (fuerte)':'')):'<span class="est-k">—</span>']
+  ].map(r=>'<div class="est-row"><span class="est-k">'+r[0]+'</span><span>'+r[1]+'</span></div>').join('');
+  const mx=EST_MATRIX.map((m,i)=>'<tr class="'+(i===dec.row?'est-cur':'')+'"><td>'+m[0]+'</td><td>'+m[1]+'</td><td>'+m[2]+'</td></tr>').join('');
+  estCopy[sym]='LIQSCAN '+sym+': funding='+((d.funding!==null&&d.funding!==undefined)?d.funding.toFixed(4):'0')+' nivel=N'+n.nivelNum+' conf='+n.confianza+'% estado='+est.estado;
+  el.innerHTML='<div class="est-card">'
+    +'<div class="est-title">🎯 ESTRATEGIA SHORT TOP 1 · 4H › 1H › 15m <span class="est-state est-state-'+est.estado+'">'+est.estado+'</span></div>'
+    +rows
+    +'<div class="est-dec est-dec-'+dec.cls+'">'+dec.txt+'</div>'
+    +'<table class="est-mx"><thead><tr><th>NIVEL</th><th>PRECIO</th><th>DECISIÓN</th></tr></thead><tbody>'+mx+'</tbody></table>'
+    +'<button class="btn-sm" style="margin-top:8px" onclick="copiarParaPine(\''+sym+'\')">📋 COPIAR PARA PINE</button>'
+    +'</div>';
+}
+
 function showNivelUpAlert(symbol,fromN,toN,modo,confianza,price){
   const container=document.getElementById('nivel-alert-container');
   const item=document.createElement('div');
@@ -2199,6 +2339,7 @@ async function hmResumen(sym){
 }
 async function registrarEvento(evento,tk,ex,nv,pos,g,llegada){
   const hm=await hmResumen(tk.symbol);
+  const est=await estResumen(tk,nv);
   top1Log.unshift({
     id:Date.now()+'-'+tk.symbol, ts:Date.now(), fecha:new Date().toLocaleString('es-AR'), sym:tk.symbol, evento, pos, llegada:!!llegada,
     price:tk.price, ch24:+tk.change24.toFixed(2), funding:ex.funding, adx4h:+(ex.adxReal||0).toFixed(1), vR:+(ex.vR||0).toFixed(2), stochK:+(ex.stochK||0).toFixed(1),
@@ -2208,6 +2349,7 @@ async function registrarEvento(evento,tk,ex,nv,pos,g,llegada){
     agotV2:calcAgotado({stochK:ex.stochK,change24:tk.change24,absorcion:ex.absorcion,cvdDir:ex.cvdDirReal,retroceso:ex.retroceso}),
     gatillo:!!g, stopGat:g?g.stop:'', tpGat:g?g.tp:'', levGat:g?g.lev:'',
     hmPctShort:hm.hmPctShort??'', wsP:hm.wsP??'', wsV:hm.wsV??'', wlP:hm.wlP??'', wlV:hm.wlV??'',
+    estPump:est.estPump??'', estZona:est.estZona??'', estChoch:est.estChoch??'', estEstado:est.estEstado??'', estDecision:est.estDecision??'', btc24:est.btc24??'',
     closed:false, evalTs:0
   });
 }
@@ -2289,7 +2431,7 @@ async function evaluarLog(){
 }
 function exportTop1Log(){
   if(!top1Log.length){ showToast('Registro vacío · dejá la página abierta y se llena solo'); return; }
-  const cols=['fecha','ts','sym','evento','pos','llegada','price','ch24','funding','adx4h','vR','stochK','cvdDir','abs','climax','liqShort5m','retro','hh24','nivel','conf','nivelV1','agotV1','agotV2','gatillo','stopGat','tpGat','levGat','hmPctShort','wsP','wsV','wlP','wlV','p1h','p4h','p12h','p24h','maxUp','maxUpH','maxDn','maxDnH','up10H','up20H','dn10H','dn20H','simFijo','simGat','closed'];
+  const cols=['fecha','ts','sym','evento','pos','llegada','price','ch24','funding','adx4h','vR','stochK','cvdDir','abs','climax','liqShort5m','retro','hh24','nivel','conf','nivelV1','agotV1','agotV2','gatillo','stopGat','tpGat','levGat','hmPctShort','wsP','wsV','wlP','wlV','estPump','estZona','estChoch','estEstado','estDecision','btc24','p1h','p4h','p12h','p24h','maxUp','maxUpH','maxDn','maxDnH','up10H','up20H','dn10H','dn20H','simFijo','simGat','closed'];
   const rows=[...top1Log].sort((a,b)=>a.ts-b.ts).map(e=>cols.map(c=>e[c]===undefined||e[c]===null?'':e[c]));
   const csv=[cols,...rows].map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\n');
   const a=document.createElement('a'); a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(csv); a.download='log_top1_'+new Date().toISOString().split('T')[0]+'.csv'; a.click();
