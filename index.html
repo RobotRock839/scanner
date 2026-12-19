@@ -1554,6 +1554,7 @@ function decisionEstrategia(nv,est,btc){
   else if(!est.pumpOk){ row=0; txt='SIN PUMP REAL (+'+est.pump.toFixed(0)+'% < '+CFG.EST_PUMP_MIN+'%) · ESPERAR'; cls='wait'; }
   else if(est.estado==='LEJOS'){ row=0; txt='ESPERAR · LEJOS DE ZONA'; cls='wait'; }
   else if(est.estado==='ZONA'){ row=1; txt='ALERTA · ESPERAR CHoCH 15m'; cls='alert'; }
+  else if(N===2&&(nv.confianza||0)<65){ row=1; txt='ALERTA · N2 SIN VOLUMEN ('+nv.confianza+'%) · NO ENTRAR AÚN'; cls='alert'; }   // mismo criterio que el gatillo débil del scanner
   else if(N===2){ row=2; txt='ENTRADA · TAMAÑO CHICO'; cls='go'; }
   else{ row=3; txt='ENTRADA · TAMAÑO COMPLETO'; cls='go3'; }
   if(btc&&btc.fuerte&&(row===2||row===3)) txt+=' · ⚠ BTC +'+btc.ch.toFixed(1)+'% 24h: REDUCIR O ESPERAR';
