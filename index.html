@@ -1543,6 +1543,7 @@ async function btcFuerte(){
 const EST_MATRIX=[
   ['N2 / N3','Lejos de zona','ESPERAR'],
   ['N2 / N3','En zona 4H/1H, sin CHoCH','ALERTA · sin entrar'],
+  ['N2 débil (<65%)','Zona + CHoCH 15m, sin volumen','ALERTA · no entrar aún'],
   ['N2','Zona + CHoCH 15m','ENTRADA · tamaño chico'],
   ['N3','Zona + CHoCH 15m','ENTRADA · tamaño completo'],
   ['N1 / LONG','—','NO OPERAR SHORT']
@@ -1550,14 +1551,14 @@ const EST_MATRIX=[
 function decisionEstrategia(nv,est,btc){
   const N=nv.nivelNum;
   let row,txt,cls;
-  if(nv.modo!=='SHORT'||N<2){ row=4; txt='NO OPERAR SHORT'; cls='no'; }
+  if(nv.modo!=='SHORT'||N<2){ row=5; txt='NO OPERAR SHORT'; cls='no'; }
   else if(!est.pumpOk){ row=0; txt='SIN PUMP REAL (+'+est.pump.toFixed(0)+'% < '+CFG.EST_PUMP_MIN+'%) · ESPERAR'; cls='wait'; }
   else if(est.estado==='LEJOS'){ row=0; txt='ESPERAR · LEJOS DE ZONA'; cls='wait'; }
   else if(est.estado==='ZONA'){ row=1; txt='ALERTA · ESPERAR CHoCH 15m'; cls='alert'; }
-  else if(N===2&&(nv.confianza||0)<65){ row=1; txt='ALERTA · N2 SIN VOLUMEN ('+nv.confianza+'%) · NO ENTRAR AÚN'; cls='alert'; }   // mismo criterio que el gatillo débil del scanner
-  else if(N===2){ row=2; txt='ENTRADA · TAMAÑO CHICO'; cls='go'; }
-  else{ row=3; txt='ENTRADA · TAMAÑO COMPLETO'; cls='go3'; }
-  if(btc&&btc.fuerte&&(row===2||row===3)) txt+=' · ⚠ BTC +'+btc.ch.toFixed(1)+'% 24h: REDUCIR O ESPERAR';
+  else if(N===2&&(nv.confianza||0)<65){ row=2; txt='ALERTA · N2 SIN VOLUMEN ('+nv.confianza+'%) · NO ENTRAR AÚN'; cls='alert'; }   // mismo criterio que el gatillo débil del scanner
+  else if(N===2){ row=3; txt='ENTRADA · TAMAÑO CHICO'; cls='go'; }
+  else{ row=4; txt='ENTRADA · TAMAÑO COMPLETO'; cls='go3'; }
+  if(btc&&btc.fuerte&&(row===3||row===4)) txt+=' · ⚠ BTC +'+btc.ch.toFixed(1)+'% 24h: REDUCIR O ESPERAR';
   return{row,txt,cls};
 }
 async function estResumen(tk,nv){
