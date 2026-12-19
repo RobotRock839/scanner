@@ -195,6 +195,9 @@ td.r{text-align:right;}
 .est-mx th{font-size:8px;letter-spacing:2px;padding:4px 6px;color:var(--text3);border-bottom:1px solid var(--border2);}
 .est-mx td{padding:4px 6px;border-bottom:1px solid var(--border);color:var(--text3);white-space:normal;font-family:"Barlow Condensed",sans-serif;font-weight:700;}
 .est-mx tr.est-cur td{color:var(--cyan);background:rgba(0,229,255,.08);}
+.est-cg{margin-top:8px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;}
+.est-in{background:var(--bg3);border:1px solid var(--border2);color:var(--text);padding:4px 6px;width:96px;font-family:"Share Tech Mono",monospace;font-size:11px;}
+.est-in:focus{outline:none;border-color:var(--cyan);}
 /* ═══════════ ALERT PANEL ═══════════ */
 #alert-flash{position:fixed;inset:0;pointer-events:none;z-index:9998;opacity:0;transition:opacity .1s;}
 #alert-flash.show{opacity:1;}
@@ -1476,6 +1479,24 @@ function renderCeluWidget(sym,d,container){
 // Esta capa agrega DÓNDE (zona 4H/1H) y CUÁNDO (CHoCH 15m) y devuelve una decisión.
 // ══════════════════════════════════════════════════
 const estCache={}, estCopy={};
+const CG_KEY='liqscan_cg_levels_v1';
+function cgGet(sym){ const all=lsGet(CG_KEY,{}); return all[sym]||{}; }
+function cgSet(sym,s,l){ const all=lsGet(CG_KEY,{}); all[sym]={s:s>0?s:null,l:l>0?l:null,ts:Date.now()}; lsSet(CG_KEY,all); }
+// niveles de liquidez que cuentan como zona: el que cargás de Coinglass + la pared SHORT estimada por el scanner
+function nivelesExtra(sym){
+  const out=[], cg=cgGet(sym);
+  if(cg.s) out.push({n:'CG CORTO',p:cg.s});
+  const hm=hmCache[sym]&&hmCache[sym].data;
+  if(hm&&hm.ws&&hm.ws.price) out.push({n:'PARED SCANNER',p:hm.ws.price});
+  return out;
+}
+function guardarCG(sym){
+  const s=parseFloat(document.getElementById('cg-s-'+sym).value)||0, l=parseFloat(document.getElementById('cg-l-'+sym).value)||0;
+  cgSet(sym,s,l);
+  Object.keys(estCache).forEach(k=>{ if(k.startsWith(sym+'|')) delete estCache[k]; });
+  const d=tokenDataCache[sym]; if(d) renderEstrategia(sym,d,calcCeluNivel(d));
+  showToast('Niveles Coinglass guardados · '+sym);
+}
 // último pivote confirmado hasta la barra 'end' (inclusive). mode 'h' = alto, 'l' = bajo. Devuelve índice o -1
 function pivAt(arr,end,len,mode){
   for(let i=end-len;i>=len;i--){
@@ -1489,7 +1510,8 @@ function pivAt(arr,end,len,mode){
   return -1;
 }
 async function fetchEstrategia(symbol){
-  const cc=estCache[symbol]; if(cc&&Date.now()-cc.ts<60000) return cc.data;
+  const extras=nivelesExtra(symbol), ckey=symbol+'|'+extras.map(x=>x.n+x.p).join(',');
+  const cc=estCache[ckey]; if(cc&&Date.now()-cc.ts<60000) return cc.data;
   const base='https://fapi.binance.com/fapi/v1/klines?symbol='+symbol+'USDT';
   try{
     const [r4,r1,r15]=await Promise.all([fwr(base+'&interval=4h&limit=60'),fwr(base+'&interval=1h&limit=120'),fwr(base+'&interval=15m&limit=120')]);
@@ -1519,6 +1541,11 @@ async function fetchEstrategia(symbol){
       if(ob&&k15.h[j]>=ob.bot&&k15.l[j]<=ob.top) tags.add('OB 1H');
       if(liq&&k15.h[j]>liq&&k15.c[j]<liq) tags.add('BARRIDO 1H');
       if(lvl4&&k15.h[j]>=lvl4*(1-CFG.EST_TOL4/100)&&k15.l[j]<=lvl4*(1+CFG.EST_TOL4/100)) tags.add('OFERTA 4H');   // el precio tiene que estar EN el nivel, no por encima
+      for(const L of extras){
+        const tl=CFG.EST_TOL4/100;
+        if(k15.h[j]>L.p&&k15.c[j]<L.p) tags.add('BARRIDO '+L.n);                       // perforó la pared y cerró debajo
+        else if(k15.h[j]>=L.p*(1-tl)&&k15.l[j]<=L.p*(1+tl)) tags.add('TOQUE '+L.n);    // llegó a la pared
+      }
     }
     let choch=false, chochAgo=null;
     for(let j=n15-2;j>=n15-1-CFG.EST_CHOCH_BARS&&j>=8;j--){   // solo velas cerradas
@@ -1529,7 +1556,7 @@ async function fetchEstrategia(symbol){
     const pumpOk=pump>=CFG.EST_PUMP_MIN, zoneHit=tags.size>0;
     const estado=(pumpOk&&zoneHit&&choch)?'GATILLO':(zoneHit?'ZONA':'LEJOS');
     const data={price,pump,pumpOk,lvl4,dist4:lvl4?(lvl4-price)/price*100:null,fvg,ob,liq,tags:[...tags],zoneHit,choch,chochAgo,estado};
-    estCache[symbol]={ts:Date.now(),data}; return data;
+    estCache[ckey]={ts:Date.now(),data}; return data;
   }catch(e){ return null; }
 }
 async function btcFuerte(){
@@ -1579,6 +1606,15 @@ async function renderEstrategia(sym,d,n){
   const [est,btc]=await Promise.all([fetchEstrategia(sym),btcFuerte()]);
   if(!est){ el.innerHTML='<div class="est-card"><div class="est-title">🎯 ESTRATEGIA SHORT TOP 1</div><div class="spike-inactive-msg">No se pudieron leer las velas (API)</div></div>'; return; }
   const dec=decisionEstrategia(n,est,btc);
+  const hm=(hmCache[sym]&&hmCache[sym].data)||null, cg=cgGet(sym), px=est.price;
+  const dp=p=>{ const x=(p-px)/px*100; return (x>=0?'+':'')+x.toFixed(1)+'%'; };
+  const lvl=(tag,p)=>tag+' '+fmtP(p)+' <span class="est-k">('+dp(p)+')</span>';
+  const sP=[], lP=[];
+  if(cg.s) sP.push(lvl('CG',cg.s)); if(hm&&hm.ws) sP.push(lvl('SCAN',hm.ws.price));
+  if(cg.l) lP.push(lvl('CG',cg.l)); if(hm&&hm.wl) lP.push(lvl('SCAN',hm.wl.price));
+  const tgt=cg.l||(hm&&hm.wl?hm.wl.price:null);
+  const stopP=(d.hh24>0&&d.hh24>px)?d.hh24*1.01:null;
+  const rrT=(tgt&&stopP&&tgt<px)?(px-tgt)/(stopP-px):null;
   const ok=(b,t)=>'<span class="'+(b?'est-ok':'est-no')+'">'+(b?'✔ ':'✖ ')+t+'</span>';
   const rows=[
     ['4H · Pump real', ok(est.pumpOk,'+'+est.pump.toFixed(0)+'% (mín '+CFG.EST_PUMP_MIN+'%)')],
@@ -1586,7 +1622,11 @@ async function renderEstrategia(sym,d,n){
     ['1H · Zona', est.zoneHit?ok(true,est.tags.join(' · ')):ok(false,'sin toque reciente')],
     ['15m · CHoCH', est.choch?ok(true,'hace '+est.chochAgo+' velas'):ok(false,'esperando')],
     ['BTC 24h', btc?ok(!btc.fuerte,(btc.ch>=0?'+':'')+btc.ch.toFixed(1)+'%'+(btc.fuerte?' (fuerte)':'')):'<span class="est-k">—</span>']
-  ].map(r=>'<div class="est-row"><span class="est-k">'+r[0]+'</span><span>'+r[1]+'</span></div>').join('');
+  ].concat([
+    ['Pared corto (liq.)', sP.length?sP.join(' · '):'<span class="est-k">sin dato</span>'],
+    ['Soporte long (liq.)', lP.length?lP.join(' · '):'<span class="est-k">sin dato</span>'],
+    ['Objetivo / R:R', rrT!=null?ok(rrT>=1.2,fmtP(tgt)+' ('+dp(tgt)+') · R:R '+rrT.toFixed(2)):'<span class="est-k">—</span>']
+  ]).map(r=>'<div class="est-row"><span class="est-k">'+r[0]+'</span><span>'+r[1]+'</span></div>').join('');
   const mx=EST_MATRIX.map((m,i)=>'<tr class="'+(i===dec.row?'est-cur':'')+'"><td>'+m[0]+'</td><td>'+m[1]+'</td><td>'+m[2]+'</td></tr>').join('');
   estCopy[sym]='LIQSCAN '+sym+': funding='+((d.funding!==null&&d.funding!==undefined)?d.funding.toFixed(4):'0')+' nivel=N'+n.nivelNum+' conf='+n.confianza+'% estado='+est.estado;
   el.innerHTML='<div class="est-card">'
@@ -1594,6 +1634,7 @@ async function renderEstrategia(sym,d,n){
     +rows
     +'<div class="est-dec est-dec-'+dec.cls+'">'+dec.txt+'</div>'
     +'<table class="est-mx"><thead><tr><th>NIVEL</th><th>PRECIO</th><th>DECISIÓN</th></tr></thead><tbody>'+mx+'</tbody></table>'
+    +'<div class="est-cg"><span class="est-k">COINGLASS</span><input id="cg-s-'+sym+'" class="est-in" type="number" step="any" placeholder="máx liq corto" value="'+(cg.s||'')+'"><input id="cg-l-'+sym+'" class="est-in" type="number" step="any" placeholder="máx liq long" value="'+(cg.l||'')+'"><button class="btn-sm" onclick="guardarCG(\''+sym+'\')">GUARDAR</button></div>'
     +'<button class="btn-sm" style="margin-top:8px" onclick="copiarParaPine(\''+sym+'\')">📋 COPIAR PARA PINE</button>'
     +'</div>';
 }
