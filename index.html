@@ -1518,7 +1518,7 @@ async function fetchEstrategia(symbol){
       if(fvg&&k15.h[j]>=fvg.bot&&k15.l[j]<=fvg.top) tags.add('FVG 1H');
       if(ob&&k15.h[j]>=ob.bot&&k15.l[j]<=ob.top) tags.add('OB 1H');
       if(liq&&k15.h[j]>liq&&k15.c[j]<liq) tags.add('BARRIDO 1H');
-      if(lvl4&&k15.h[j]>=lvl4*(1-CFG.EST_TOL4/100)) tags.add('OFERTA 4H');
+      if(lvl4&&k15.h[j]>=lvl4*(1-CFG.EST_TOL4/100)&&k15.l[j]<=lvl4*(1+CFG.EST_TOL4/100)) tags.add('OFERTA 4H');   // el precio tiene que estar EN el nivel, no por encima
     }
     let choch=false, chochAgo=null;
     for(let j=n15-2;j>=n15-1-CFG.EST_CHOCH_BARS&&j>=8;j--){   // solo velas cerradas
@@ -1580,7 +1580,7 @@ async function renderEstrategia(sym,d,n){
   const ok=(b,t)=>'<span class="'+(b?'est-ok':'est-no')+'">'+(b?'✔ ':'✖ ')+t+'</span>';
   const rows=[
     ['4H · Pump real', ok(est.pumpOk,'+'+est.pump.toFixed(0)+'% (mín '+CFG.EST_PUMP_MIN+'%)')],
-    ['4H · Oferta', est.lvl4?fmtP(est.lvl4)+' <span class="est-k">('+(est.dist4>=0?'+':'')+est.dist4.toFixed(1)+'%)</span>':'<span class="est-k">—</span>'],
+    ['4H · Oferta', est.lvl4?fmtP(est.lvl4)+' <span class="est-k">('+(est.dist4>=0?'+':'')+est.dist4.toFixed(1)+'%'+(est.dist4<-1?' · ya superada':'')+')</span>':'<span class="est-k">—</span>'],
     ['1H · Zona', est.zoneHit?ok(true,est.tags.join(' · ')):ok(false,'sin toque reciente')],
     ['15m · CHoCH', est.choch?ok(true,'hace '+est.chochAgo+' velas'):ok(false,'esperando')],
     ['BTC 24h', btc?ok(!btc.fuerte,(btc.ch>=0?'+':'')+btc.ch.toFixed(1)+'%'+(btc.fuerte?' (fuerte)':'')):'<span class="est-k">—</span>']
