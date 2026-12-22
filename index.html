@@ -637,7 +637,12 @@ const CFG = {
   EST_RSI_BARS:16,          // velas 15m donde se busca el pico de RSI (4h)
   EST_VOL_LOOK:48,          // velas 15m donde se busca el volumen del impulso (12h)
   EST_VOL_DROP:0.5,         // volumen (prom. 3 últimas velas cerradas) <= x * volumen máximo del impulso
-  EST_CONF_MIN:2,           // confirmaciones mínimas (de 3: Bollinger, RSI, Volumen) para el gatillo
+  EST_SCORE_MIN:2.0,        // puntaje mínimo (0 a 3) de las confirmaciones 15m para el gatillo
+  EST_SCORE_FULL:2.6,       // puntaje desde el cual la entrada es de tamaño completo (o 2.0 + CHoCH 15m)
+  EST_VOL_BAND:0.15,        // el puntaje de volumen baja de 1 a 0 entre (EST_VOL_DROP - banda) y (EST_VOL_DROP + banda)
+  EST_RETRO_MIN:3.0,        // % mínimo que el precio tiene que estar por debajo del máximo reciente (evita marcar pausas en plena subida)
+  EST_RETRO_BARS:96,        // velas 15m donde se busca ese máximo (24h)
+  EST_NOHIGH_BARS:3,        // ese máximo no puede haberse hecho en las últimas N velas 15m
   EST_RR_MIN:1.2,           // R:R mínimo para dar la entrada (si hay objetivo conocido)
   EST_CG_MAX_DIST:30        // % máximo de distancia al precio para aceptar un nivel de Coinglass cargado a mano
 };
@@ -705,12 +710,14 @@ function fmtBig(n){
   return n.toFixed(0);
 }
 let apiErrorsThisCycle = 0;
-let banDetected = false;
+let banDetected = false, banTs = 0;
+const BAN_COOLDOWN = 5*60*1000;   // antes el baneo quedaba activo hasta recargar la página (solo runMega lo reseteaba)
 async function fwr(url, retries=2){
+  if(banDetected && Date.now()-banTs>BAN_COOLDOWN) banDetected=false;
   for(let i=0;i<=retries;i++){
     try{
       const r=await fetch(url);
-      if(r.status===418){ apiErrorsThisCycle++; banDetected=true; throw new Error('HTTP 418 (IP baneada por Binance)'); }
+      if(r.status===418){ apiErrorsThisCycle++; banDetected=true; banTs=Date.now(); throw new Error('HTTP 418 (IP baneada por Binance)'); }
       if(!r.ok) throw new Error('HTTP '+r.status);
       return await r.json();
     }catch(e){
@@ -854,7 +861,18 @@ function detectMecanico(oiHist,pChange){
 // ══════════════════════════════════════════════════
 // WHALE / DATOS TÉCNICOS
 // ══════════════════════════════════════════════════
-function defW(){ return{whale:'neutral',wBR:false,wSR:false,cvd:0,cvdDir:'flat',cvdPct:0,vRatio:1,stochK:50,stochKP:50,stochD:50,vwap:0,adx:20,price:0,absorcion:false,absorcionPct:0,absorcionCnt:0,sqzPositivo:false,sqzSubiendo:false,sqzVirando:false,adxN:20,hh24:0,retroceso:0}; }
+// Volumen relativo de la vela 4h. La última vela del array está EN CURSO: compararla tal cual contra velas completas da
+// valores falsamente bajos al inicio de cada vela (por eso aparecía "0.0x"). Hasta la mitad de la vela se usa la última
+// CERRADA; desde la mitad, el volumen proyectado al cierre (volumen parcial / fracción transcurrida).
+function vRatioAdj(kl){
+  const n=kl.length; if(n<24) return null;
+  const vols=kl.map(k=>parseFloat(k[5]));
+  const avg=(a,b)=>{ let t=0; for(let i=a;i<b;i++) t+=vols[i]; return t/(b-a); };
+  const el=Math.min(1,Math.max(0,(Date.now()-parseFloat(kl[n-1][0]))/14400000));
+  if(el>=0.5){ const sma=avg(n-21,n-1); return sma>0?(vols[n-1]/el)/sma:1; }
+  const sma=avg(n-22,n-2); return sma>0?vols[n-2]/sma:1;
+}
+function defW(){ return{ok:false,whale:'neutral',wBR:false,wSR:false,cvd:0,cvdDir:'flat',cvdPct:0,vRatio:1,stochK:50,stochKP:50,stochD:50,vwap:0,adx:20,price:0,absorcion:false,absorcionPct:0,absorcionCnt:0,sqzPositivo:false,sqzSubiendo:false,sqzVirando:false,adxN:20,hh24:0,retroceso:0}; }
 async function fetchWhaleData(symbol){
   const pair=symbol+'USDT';
   try{
@@ -863,7 +881,7 @@ async function fetchWhaleData(symbol){
     const cls=kl.map(k=>parseFloat(k[4])),price=cls[cls.length-1];
     const vols=kl.map(k=>parseFloat(k[5]));
     const vSma=vols.slice(-21,-1).reduce((a,b)=>a+b,0)/20;
-    const vRatio=vSma>0?vols[vols.length-1]/vSma:1;
+    const vRatio=vRatioAdj(kl)??(vSma>0?vols[vols.length-1]/vSma:1);
     const deltas=kl.map(k=>velaDelta(k));
     const cvd20=deltas.slice(-20).reduce((a,b)=>a+b,0);
     const cvdPv=deltas.slice(-21,-1).reduce((a,b)=>a+b,0);
@@ -890,7 +908,7 @@ async function fetchWhaleData(symbol){
     const retroceso=hh24>0?Math.max(0,(hh24-price)/hh24*100):0;
     let vwap=price,adx=20;
     try{ const k1=await fwr('https://fapi.binance.com/fapi/v1/klines?symbol='+pair+'&interval=1h&limit=50'); if(Array.isArray(k1)&&k1.length>0){ vwap=cVWAP(k1); adx=cADX(k1,14); } }catch(e){}
-    return{whale,wBR,wSR,cvd:cvd20,cvdDir,cvdPct,vRatio,stochK:st.k,stochKP:st.kP||st.k,stochD:st.d,vwap,adx,price,absorcion:absData.absorcion,absorcionPct:absData.pct,absorcionCnt:absData.count,sqzPositivo:sqz.positivo,sqzSubiendo:sqz.subiendo,sqzVirando:sqz.virando,adxN,hh24,retroceso};
+    return{ok:true,whale,wBR,wSR,cvd:cvd20,cvdDir,cvdPct,vRatio,stochK:st.k,stochKP:st.kP||st.k,stochD:st.d,vwap,adx,price,absorcion:absData.absorcion,absorcionPct:absData.pct,absorcionCnt:absData.count,sqzPositivo:sqz.positivo,sqzSubiendo:sqz.subiendo,sqzVirando:sqz.virando,adxN,hh24,retroceso};
   }catch(e){ return defW(); }
 }
 // ══════════════════════════════════════════════════
@@ -963,7 +981,7 @@ async function getTokenData(symbol){
     const price=parseFloat(t.lastPrice), ch24=parseFloat(t.priceChangePercent);
     const mec=detectMecanico(oiHv,ch24);
     const result={
-      symbol,price,change24:ch24,
+      symbol,price,change24:ch24,sinDatos:w.ok===false,
       funding:fr.status==='fulfilled'&&fr.value[0]?parseFloat(fr.value[0].fundingRate)*100:null,
       openInterest:oi.status==='fulfilled'&&oi.value?parseFloat(oi.value.openInterest)*price:null,
       whale:w.whale,wBR:w.wBR,wSR:w.wSR,
@@ -983,7 +1001,7 @@ async function getTokenData(symbol){
 // CELU — MOTOR N1/N2/N3
 // ══════════════════════════════════════════════════
 function calcCeluNivel(d){
-  if(!d||d.error) return{nivelNum:1,confianza:0,estado:['SIN DATOS'],tipo:'N/A',modo:'SHORT',adxTag:'—',fundingTag:'—',whaleTag:'—',adxPct:0,fundingPct:0,whalePct:0,absorcion:false,agotado:false};
+  if(!d||d.error||d.sinDatos) return{nivelNum:1,confianza:0,estado:['SIN DATOS'],tipo:'N/A',modo:'SHORT',adxTag:'—',fundingTag:'—',whaleTag:'—',adxPct:0,fundingPct:0,whalePct:0,absorcion:false,agotado:false};
   const funding=d.funding!==null?d.funding:0;
   const adx=d.adxN||d.adx||20, vRatio=d.vRatio||1;   // ADX 4h (mismo en Carrera y widget)
   const absorcion=d.absorcion||false, stochK=d.stochK||50;
@@ -1490,6 +1508,17 @@ function renderCeluWidget(sym,d,container){
 // ══════════════════════════════════════════════════
 const estCache={}, estCopy={};
 const CG_KEY='liqscan_cg_levels_v1';
+const PLAN_KEY='liqscan_plan_v1';
+// Plan propio (orden límite): entrada, stop y apalancamiento que cargás vos. Se guarda por token en el navegador.
+function guardarPlan(sym){
+  const g=id=>parseFloat(document.getElementById(id+sym).value)||0;
+  const e=g('pl-e-'), st=g('pl-s-'), lv=g('pl-lv-');
+  const all=lsGet(PLAN_KEY,{});
+  if(e>0) all[sym]={e,s:st>0?st:null,lev:lv>0?lv:null,ts:Date.now()}; else delete all[sym];
+  lsSet(PLAN_KEY,all);
+  const d=tokenDataCache[sym]; if(d) renderEstrategia(sym,d,calcCeluNivel(d));
+  showToast(e>0?'Plan guardado · '+sym:'Plan borrado · '+sym);
+}
 function cgGet(sym){ const all=lsGet(CG_KEY,{}); return all[sym]||{}; }
 function cgSet(sym,s,l){ const all=lsGet(CG_KEY,{}); all[sym]={s:s>0?s:null,l:l>0?l:null,ts:Date.now()}; lsSet(CG_KEY,all); }
 // niveles de liquidez que cuentan como zona: el que cargás de Coinglass + la pared SHORT estimada por el scanner
@@ -1590,30 +1619,51 @@ async function fetchEstrategia(symbol){
     }
     // ── 15m: confirmaciones de agotamiento (solo velas cerradas; la última vela del array sigue en curso)
     const lc=n15-2;
-    // 1) Bollinger: alguna vela reciente perforó la banda superior y la última cerrada volvió a quedar adentro
-    let bbPoke=false, bbInside=false;
+    const ramp=(x,x0,x1)=>Math.max(0,Math.min(1,(x-x0)/(x1-x0)));   // 0 en x0, 1 en x1 (sirve en ambos sentidos)
+    // 1) Bollinger: alguna vela perforó la banda superior y hubo una vela de RECHAZO (bajista, o con mecha superior >= cuerpo);
+    //    además la última cerrada tiene que haber vuelto adentro. Perforar y volver adentro sin vela de rechazo vale la mitad
+    //    (es lo que pasa cuando el precio "camina" sobre la banda en una tendencia alcista).
+    let bbPoke=false, bbRej=false, bbInside=false;
     const bbLast=bbBands(k15.c,lc);
     if(bbLast){
       bbInside=k15.c[lc]<bbLast.up;
-      for(let j=lc;j>lc-CFG.EST_BB_BARS&&j>=19;j--){ const b=bbBands(k15.c,j); if(b&&k15.h[j]>b.up){ bbPoke=true; break; } }
+      for(let j=lc;j>lc-CFG.EST_BB_BARS&&j>=19;j--){
+        const b=bbBands(k15.c,j);
+        if(b&&k15.h[j]>b.up){
+          bbPoke=true;
+          const body=Math.abs(k15.c[j]-k15.o[j]), wick=k15.h[j]-Math.max(k15.o[j],k15.c[j]);
+          if(k15.c[j]<k15.o[j]||wick>=body) bbRej=true;
+        }
+      }
     }
-    const bbOk=bbPoke&&bbInside;
-    // 2) RSI (Wilder): llegó a sobrecompra en las últimas velas y ahora está cayendo desde ese pico
+    const scoreBB=(bbInside&&bbRej)?1:(bbInside&&bbPoke)?0.5:0;
+    // 2) RSI (Wilder): puntaje = menor entre "qué tan alto fue el pico" (65→0.5, 70→1) y "cuánto cayó desde el pico" (3→0.5, 6→1)
     const rsiArr=rsiWilder(k15.c);
     let rsiPeak=0; for(let j=Math.max(0,lc-CFG.EST_RSI_BARS+1);j<=lc;j++){ if(rsiArr[j]!=null&&rsiArr[j]>rsiPeak) rsiPeak=rsiArr[j]; }
     const rsiNow=rsiArr[lc]!=null?rsiArr[lc]:null;
-    const rsiOk=rsiNow!=null&&rsiPeak>=CFG.EST_RSI_PEAK&&rsiNow<=rsiPeak-CFG.EST_RSI_DROP;
-    // 3) Volumen: el promedio de las últimas 3 velas cerradas cayó respecto del pico del impulso
+    const scoreRSI=rsiNow==null?0:Math.min(ramp(rsiPeak,CFG.EST_RSI_PEAK-10,CFG.EST_RSI_PEAK),ramp(rsiPeak-rsiNow,0,2*CFG.EST_RSI_DROP));
+    // 3) Volumen: promedio de las últimas 3 velas cerradas vs el pico del impulso. Puntaje lineal alrededor de EST_VOL_DROP
+    //    (antes un corte duro: 57% daba ✖ y 48% daba ✔ aunque casi no cambiara nada)
     let vMax=0; for(let j=Math.max(0,lc-CFG.EST_VOL_LOOK+1);j<=lc;j++){ if(k15.v[j]>vMax) vMax=k15.v[j]; }
     const vRec=(k15.v[lc]+k15.v[lc-1]+k15.v[lc-2])/3;
     const volRatio=vMax>0?vRec/vMax:null;
-    const volOk=volRatio!=null&&volRatio<=CFG.EST_VOL_DROP;
+    const scoreVol=volRatio==null?0:ramp(volRatio,CFG.EST_VOL_DROP+CFG.EST_VOL_BAND,CFG.EST_VOL_DROP-CFG.EST_VOL_BAND);
+    const score=scoreBB+scoreRSI+scoreVol;
+    const bbOk=scoreBB>=0.5, rsiOk=scoreRSI>=0.5, volOk=scoreVol>=0.5;
     const confs=(bbOk?1:0)+(rsiOk?1:0)+(volOk?1:0);
+    // 4) Retroceso: el precio tiene que estar al menos EST_RETRO_MIN % por debajo del máximo de las últimas 24h y ese máximo
+    //    no puede ser de las últimas EST_NOHIGH_BARS velas. Es una condición OBLIGATORIA del gatillo (no suma puntaje):
+    //    evita marcar "agotamiento" en una pausa dentro de una subida que sigue haciendo máximos.
+    const hhFrom=Math.max(0,n15-CFG.EST_RETRO_BARS);
+    let hhN=0, hhIdx=hhFrom; for(let j=hhFrom;j<n15;j++){ if(k15.h[j]>=hhN){ hhN=k15.h[j]; hhIdx=j; } }
+    const retro=hhN>0?Math.max(0,(hhN-price)/hhN*100):0, barsSinceHigh=(n15-1)-hhIdx;
+    const retroOk=retro>=CFG.EST_RETRO_MIN&&barsSinceHigh>=CFG.EST_NOHIGH_BARS;
     const pumpOk=pump>=CFG.EST_PUMP_MIN, zoneHit=tags.size>0;
-    // GATILLO = pump real + zona + al menos EST_CONF_MIN confirmaciones. El CHoCH 15m ya no es obligatorio: sube el tamaño.
-    const estado=(pumpOk&&zoneHit&&confs>=CFG.EST_CONF_MIN)?'GATILLO':(zoneHit?'ZONA':'LEJOS');
+    // GATILLO = pump real + zona + retroceso + puntaje >= EST_SCORE_MIN. El CHoCH 15m no es obligatorio: sube el tamaño.
+    const estado=(pumpOk&&zoneHit&&retroOk&&score>=CFG.EST_SCORE_MIN)?'GATILLO':(zoneHit?'ZONA':'LEJOS');
     const data={price,pump,pumpOk,lvl4,dist4:lvl4?(lvl4-price)/price*100:null,fvg,ob,liq,tags:[...tags],zoneHit,choch,chochAgo,estado,
-      bbOk,bbPoke,bbInside,rsiPeak,rsiNow,rsiOk,volRatio,volOk,confs};
+      bbOk,bbPoke,bbRej,bbInside,rsiPeak,rsiNow,rsiOk,volRatio,volOk,confs,
+      scoreBB,scoreRSI,scoreVol,score,retro,retroOk,barsSinceHigh,hhN};
     estCache[ckey]={ts:Date.now(),data}; return data;
   }catch(e){ return null; }
 }
@@ -1625,12 +1675,12 @@ async function btcFuerte(){
     const v={ch,fuerte:ch>=CFG.EST_BTC_UP}; estCache.__btc={ts:Date.now(),v}; return v;
   }catch(e){ return null; }
 }
-// Contexto (pump + zona) + confirmaciones 15m (Bollinger · RSI · Volumen). El nivel N1/N2/N3 ya NO decide la entrada.
+// Contexto (pump + zona) + retroceso + confirmaciones 15m con puntaje (Bollinger · RSI · Volumen). El nivel N1/N2/N3 ya NO decide la entrada.
 const EST_MATRIX=[
   ['Sin pump real / lejos de zona','—','ESPERAR'],
-  ['En zona','0-1 de 3 (BB · RSI · Vol)','ALERTA · esperar confirmación'],
-  ['En zona','2 de 3, sin CHoCH 15m','ENTRADA · tamaño chico'],
-  ['En zona','3 de 3, o 2 de 3 + CHoCH 15m','ENTRADA · tamaño completo'],
+  ['En zona','Sin retroceso mínimo, o puntaje < 2 de 3','ALERTA · esperar confirmación'],
+  ['En zona + retroceso OK','Puntaje de 2 a 2.6','ENTRADA · tamaño chico'],
+  ['En zona + retroceso OK','Puntaje ≥ 2.6, o ≥ 2 + CHoCH 15m','ENTRADA · tamaño completo'],
   ['Zona + confirmación','R:R menor al mínimo','NO ENTRAR · mal R:R'],
   ['Modo LONG','—','NO OPERAR SHORT']
 ];
@@ -1639,9 +1689,14 @@ function decisionEstrategia(nv,est,btc,rr){
   if(nv.modo==='LONG'){ row=5; txt='NO OPERAR SHORT · MODO LONG'; cls='no'; }
   else if(!est.pumpOk){ row=0; txt='SIN PUMP REAL (+'+est.pump.toFixed(0)+'% < '+CFG.EST_PUMP_MIN+'%) · ESPERAR'; cls='wait'; }
   else if(est.estado==='LEJOS'){ row=0; txt='ESPERAR · LEJOS DE ZONA'; cls='wait'; }
-  else if(est.estado==='ZONA'){ row=1; txt='ALERTA · EN ZONA · '+est.confs+'/3 CONFIRMACIONES (BB · RSI · VOL)'; cls='alert'; }
+  else if(est.estado==='ZONA'){
+    row=1; cls='alert';
+    txt=!est.retroOk
+      ? 'ALERTA · EN ZONA · ESPERAR RETROCESO ≥ '+CFG.EST_RETRO_MIN+'% (hoy '+est.retro.toFixed(1)+'%'+(est.barsSinceHigh<CFG.EST_NOHIGH_BARS?', máximo hace '+est.barsSinceHigh+' velas':'')+')'
+      : 'ALERTA · EN ZONA · PUNTAJE '+est.score.toFixed(1)+'/3 (MÍN '+CFG.EST_SCORE_MIN+')';
+  }
   else if(rr!=null&&rr<CFG.EST_RR_MIN){ row=4; txt='ALERTA · CONFIRMADO PERO R:R '+rr.toFixed(2)+' < '+CFG.EST_RR_MIN+' · NO ENTRAR'; cls='alert'; }
-  else if(est.confs>=3||est.choch){ row=3; txt='ENTRADA · TAMAÑO COMPLETO'; cls='go3'; }
+  else if(est.score>=CFG.EST_SCORE_FULL||est.choch){ row=3; txt='ENTRADA · TAMAÑO COMPLETO'; cls='go3'; }
   else{ row=2; txt='ENTRADA · TAMAÑO CHICO'; cls='go'; }
   if(btc&&btc.fuerte&&(row===2||row===3)) txt+=' · ⚠ BTC +'+btc.ch.toFixed(1)+'% 24h: REDUCIR O ESPERAR';
   return{row,txt,cls};
@@ -1651,7 +1706,7 @@ async function estResumen(tk,nv){
     const e=await fetchEstrategia(tk.symbol); if(!e) return {};
     const b=await btcFuerte(); const dec=decisionEstrategia(nv,e,b);
     return{estPump:+e.pump.toFixed(1),estZona:e.tags.join('+'),estChoch:e.choch,estEstado:e.estado,estDecision:dec.txt,btc24:b?+b.ch.toFixed(2):'',
-      estBB:e.bbOk,estRSIpk:+e.rsiPeak.toFixed(1),estRSInow:e.rsiNow!=null?+e.rsiNow.toFixed(1):'',estVol:e.volRatio!=null?+e.volRatio.toFixed(2):'',estConf:e.confs};
+      estBB:e.scoreBB,estRSIpk:+e.rsiPeak.toFixed(1),estRSInow:e.rsiNow!=null?+e.rsiNow.toFixed(1):'',estVol:e.volRatio!=null?+e.volRatio.toFixed(2):'',estConf:e.confs,estScore:+e.score.toFixed(2),estRetro:+e.retro.toFixed(2)};
   }catch(err){ return {}; }
 }
 function copiarParaPine(sym){
@@ -1686,16 +1741,35 @@ async function renderEstrategia(sym,d,n){
   if(est.lvl4&&est.dist4>=-CFG.EST_TOL4) R.push(['4H · Oferta', fmtP(est.lvl4)+' <span class="est-k">('+(est.dist4>=0?'+':'')+est.dist4.toFixed(1)+'%)</span>']);
   R.push(
     ['1H · Zona', est.zoneHit?ok(true,est.tags.join(' · ')):ok(false,'sin toque reciente')],
-    ['15m · Bollinger', ok(est.bbOk, est.bbOk?'rechazo de banda superior':est.bbPoke?'tocó la banda y sigue afuera':'sin toque de banda superior')],
-    ['15m · RSI', est.rsiNow!=null?ok(est.rsiOk,'pico '+est.rsiPeak.toFixed(0)+' → ahora '+est.rsiNow.toFixed(0)+' (pico ≥ '+CFG.EST_RSI_PEAK+')'):'<span class="est-k">—</span>'],
-    ['15m · Volumen', est.volRatio!=null?ok(est.volOk,'últimas 3 velas = '+(est.volRatio*100).toFixed(0)+'% del pico (≤ '+Math.round(CFG.EST_VOL_DROP*100)+'%)'):'<span class="est-k">—</span>'],
-    ['Confirmaciones', ok(est.confs>=CFG.EST_CONF_MIN, est.confs+'/3 (mín '+CFG.EST_CONF_MIN+')')],
+    ['Retroceso', ok(est.retroOk,'-'+est.retro.toFixed(1)+'% desde el máx 24h'+(est.barsSinceHigh<CFG.EST_NOHIGH_BARS?' · máx hace '+est.barsSinceHigh+' velas':'')+' (mín '+CFG.EST_RETRO_MIN+'%)')],
+    ['15m · Bollinger', ok(est.scoreBB>=0.5, est.scoreBB>=1?'rechazo con vela bajista/mecha ('+est.scoreBB.toFixed(1)+')':est.scoreBB>=0.5?'tocó y volvió adentro, sin vela de rechazo ('+est.scoreBB.toFixed(1)+')':est.bbPoke?'tocó la banda y sigue afuera (0)':'sin toque de banda superior (0)')],
+    ['15m · RSI', est.rsiNow!=null?ok(est.scoreRSI>=0.5,'pico '+est.rsiPeak.toFixed(0)+' → ahora '+est.rsiNow.toFixed(0)+' ('+est.scoreRSI.toFixed(1)+')'):'<span class="est-k">—</span>'],
+    ['15m · Volumen', est.volRatio!=null?ok(est.scoreVol>=0.5,'últimas 3 velas = '+(est.volRatio*100).toFixed(0)+'% del pico ('+est.scoreVol.toFixed(1)+')'):'<span class="est-k">—</span>'],
+    ['Puntaje', ok(est.score>=CFG.EST_SCORE_MIN, est.score.toFixed(1)+'/3 (mín '+CFG.EST_SCORE_MIN+' · completo '+CFG.EST_SCORE_FULL+')')],
     ['15m · CHoCH', est.choch?ok(true,'hace '+est.chochAgo+' velas · sube el tamaño'):ok(false,'esperando (opcional)')],
     ['BTC 24h', btc?ok(!btc.fuerte,(btc.ch>=0?'+':'')+btc.ch.toFixed(1)+'%'+(btc.fuerte?' (fuerte)':'')):'<span class="est-k">—</span>'],
     ['Pared corto (liq.)', sP.length?sP.join(' · '):'<span class="est-k">sin dato</span>'],
     ['Soporte long (liq.)', lP.length?lP.join(' · '):'<span class="est-k">sin dato</span>'],
     ['Objetivo / R:R', rrT!=null?ok(rrT>=CFG.EST_RR_MIN,fmtP(tgt)+' ('+dp(tgt)+') · R:R '+rrT.toFixed(2)):'<span class="est-k">—</span>']
   );
+  // ── Mi plan (orden límite propia): R:R, riesgo sobre margen y liquidación con TU entrada
+  const pl=(lsGet(PLAN_KEY,{}))[sym]||null;
+  if(pl&&pl.e>0){
+    const pe=pl.e, ps=pl.s||(d.hh24>pe?d.hh24*1.01:null);
+    const dist=(pe-px)/px*100;
+    R.push(['Mi plan · entrada', fmtP(pe)+' <span class="est-k">('+(dist>=0?'+':'')+dist.toFixed(1)+'% vs precio'+(dist<0?' · ya superada':'')+')</span>']);
+    if(ps&&ps>pe){
+      const riskPct=(ps-pe)/pe*100, levMax=Math.max(1,Math.floor(CFG.RIESGO_MARGEN_MAX/riskPct));
+      R.push(['Mi plan · stop', fmtP(ps)+' <span class="est-k">(+'+riskPct.toFixed(1)+'% desde la entrada'+(pl.s?'':' · auto: máx 24h +1%')+')</span>']);
+      if(tgt&&tgt<pe){ const rr=(pe-tgt)/(ps-pe); R.push(['Mi plan · R:R', ok(rr>=CFG.EST_RR_MIN,'R:R '+rr.toFixed(2)+' hacia '+fmtP(tgt)+' ('+((tgt-pe)/pe*100).toFixed(1)+'%)')]); }
+      R.push(['Mi plan · apalancamiento máx', '<span class="est-k">≤ '+levMax+'x para arriesgar '+CFG.RIESGO_MARGEN_MAX+'% del margen</span>']);
+      if(pl.lev){
+        const liq=pe*(1+1/pl.lev), riesgoMargen=riskPct*pl.lev, liqAntes=liq<=ps;
+        R.push(['Mi plan · '+pl.lev+'x', ok(!liqAntes&&riesgoMargen<=CFG.RIESGO_MARGEN_MAX,
+          'pierdo '+riesgoMargen.toFixed(0)+'% del margen en el stop · liquidación ≈ '+fmtP(liq)+(liqAntes?' ⚠ ANTES DEL STOP':''))]);
+      }
+    }else if(!ps){ R.push(['Mi plan · stop','<span class="est-k">sin máximo 24h por encima de la entrada: cargá un stop</span>']); }
+  }
   const rows=R.map(r=>'<div class="est-row"><span class="est-k">'+r[0]+'</span><span>'+r[1]+'</span></div>').join('');
   const mx=EST_MATRIX.map((m,i)=>'<tr class="'+(i===dec.row?'est-cur':'')+'"><td>'+m[0]+'</td><td>'+m[1]+'</td><td>'+m[2]+'</td></tr>').join('');
   estCopy[sym]='LIQSCAN '+sym+': funding='+((d.funding!==null&&d.funding!==undefined)?d.funding.toFixed(4):'0')+' nivel=N'+n.nivelNum+' conf='+n.confianza+'% estado='+est.estado;
@@ -1705,6 +1779,7 @@ async function renderEstrategia(sym,d,n){
     +'<div class="est-dec est-dec-'+dec.cls+'">'+dec.txt+'</div>'
     +'<table class="est-mx"><thead><tr><th>CONTEXTO</th><th>CONFIRMACIÓN</th><th>DECISIÓN</th></tr></thead><tbody>'+mx+'</tbody></table>'
     +'<div class="est-cg"><span class="est-k">COINGLASS</span><input id="cg-s-'+sym+'" class="est-in" type="number" step="any" placeholder="máx liq corto" value="'+(cg0.s||'')+'"><input id="cg-l-'+sym+'" class="est-in" type="number" step="any" placeholder="máx liq long" value="'+(cg0.l||'')+'"><button class="btn-sm" onclick="guardarCG(\''+sym+'\')">GUARDAR</button></div>'
+    +'<div class="est-cg"><span class="est-k">MI PLAN</span><input id="pl-e-'+sym+'" class="est-in" type="number" step="any" placeholder="entrada (límite)" value="'+(pl&&pl.e||'')+'"><input id="pl-s-'+sym+'" class="est-in" type="number" step="any" placeholder="stop (opcional)" value="'+(pl&&pl.s||'')+'"><input id="pl-lv-'+sym+'" class="est-in" type="number" step="any" placeholder="apal. (x)" value="'+(pl&&pl.lev||'')+'" style="width:60px"><button class="btn-sm" onclick="guardarPlan(\''+sym+'\')">GUARDAR</button></div>'
     +'<button class="btn-sm" style="margin-top:8px" onclick="copiarParaPine(\''+sym+'\')">📋 COPIAR PARA PINE</button>'
     +'</div>';
 }
@@ -1749,6 +1824,7 @@ function renderRow(d,idx){
   let nvSub='';
   if(nivel&&nivel.nivelNum>=2){ const nc=nivel.nivelNum===3?'var(--magenta)':'var(--yellow)'; nvSub=`<br><span style="font-size:8px;color:${nc};font-family:'Barlow Condensed',sans-serif;font-weight:700">[N${nivel.nivelNum} ${nivel.modo} · ${nivel.confianza}%]</span>`; }
   let sub='';
+  if(d.sinDatos) sub+='<br><span style="font-size:8px;color:var(--orange);font-weight:700">⚠ SIN DATOS 4H (API)</span>';
   if(d.absorcion&&type!=='absorcion'&&type!=='n3short') sub+='<br><span style="font-size:8px;color:var(--magenta);font-weight:700">⚠ ABSORCIÓN CVD</span>';
   if(d.mecanico&&type!=='mecanico') sub+='<br><span style="font-size:8px;color:#c4b5fd;font-weight:700">⚡ OI MECO:'+d.oiCaida.toFixed(1)+'%</span>';
   if(d.climax&&type!=='climax'&&type!=='n3short') sub+='<br><span style="font-size:8px;color:var(--magenta);font-weight:700">💀 LIQ:$'+fmtBig(d.shortLiqs)+'</span>';
@@ -1837,16 +1913,17 @@ async function fetchAgotData(symbol){
   const pair=symbol+'USDT';
   try{
     const[k4,fr,liq]=await Promise.allSettled([
-      fetch('https://fapi.binance.com/fapi/v1/klines?symbol='+pair+'&interval=4h&limit=55').then(r=>r.json()),
-      fetch('https://fapi.binance.com/fapi/v1/fundingRate?symbol='+pair+'&limit=1').then(r=>r.json()),
+      fwr('https://fapi.binance.com/fapi/v1/klines?symbol='+pair+'&interval=4h&limit=55',1),
+      fwr('https://fapi.binance.com/fapi/v1/fundingRate?symbol='+pair+'&limit=1',1),
       fetchLiqs(symbol)
     ]);
     const kl=k4.status==='fulfilled'?k4.value:null;
+    const okKl=Array.isArray(kl)&&kl.length>=20;
     let vR=1,sk=50,skP=50,sd=50,adxReal=25,whaleBuyReal=false,cvdDirReal='flat',climax=false,shortLiqs=0,absorcionR=false,hh24=0,retroceso=0;
-    if(kl&&kl.length>=20){
+    if(okKl){
       const vols=kl.map(k=>parseFloat(k[5]));
       const av=vols.slice(-21,-1).reduce((a,b)=>a+b,0)/20;
-      vR=av>0?vols[vols.length-1]/av:1;
+      vR=vRatioAdj(kl)??(av>0?vols[vols.length-1]/av:1);
       const cls=kl.map(k=>parseFloat(k[4]));
       const st=cStochRSI(cls,14,14,3,3); sk=st.k; skP=st.kP||st.k; sd=st.d;
       adxReal=cADX(kl,14);
@@ -1866,15 +1943,16 @@ async function fetchAgotData(symbol){
         if(rat>=2&&c>o&&cvdU&&!aV) whaleBuyReal=true;
       }
     }
-    const funding=fr.status==='fulfilled'&&fr.value[0]?parseFloat(fr.value[0].fundingRate)*100:null;
+    const funding=fr.status==='fulfilled'&&Array.isArray(fr.value)&&fr.value[0]?parseFloat(fr.value[0].fundingRate)*100:null;
     const lv=liq.status==='fulfilled'?liq.value:{sL:0,lL:0,climax:false};
     climax=lv.climax; shortLiqs=lv.sL;
-    const res={vR,funding,stochK:sk,stochKP:skP,stochD:sd,climax,shortLiqs,adxReal,whaleBuyReal,cvdDirReal,absorcion:absorcionR,hh24,retroceso,ts:Date.now()};
-    raCache[symbol]=res; return res;
-  }catch(e){ return{vR:1,funding:null,stochK:50,climax:false,shortLiqs:0,adxReal:25,whaleBuyReal:false,cvdDirReal:'flat',absorcion:false,hh24:0,retroceso:0,ts:Date.now()}; }
+    const res={ok:okKl,vR,funding,stochK:sk,stochKP:skP,stochD:sd,climax,shortLiqs,adxReal,whaleBuyReal,cvdDirReal,absorcion:absorcionR,hh24,retroceso,ts:Date.now()};
+    if(okKl) raCache[symbol]=res;   // si falló la API no se cachea: se reintenta en el próximo ciclo
+    return res;
+  }catch(e){ return{ok:false,vR:1,funding:null,stochK:50,climax:false,shortLiqs:0,adxReal:25,whaleBuyReal:false,cvdDirReal:'flat',absorcion:false,hh24:0,retroceso:0,ts:Date.now()}; }
 }
 function detectAgot(tk,ex){
-  if(!ex) return false;
+  if(!ex||ex.ok===false) return false;
   let sc=0;
   if(ex.stochK>=90) sc+=3; else if(ex.stochK>=75) sc+=1;
   if(tk.change24>=20) sc+=2; else if(tk.change24>=10) sc+=1;
@@ -1887,6 +1965,7 @@ function detectAgot(tk,ex){
 }
 function calcCeluNivelFromRace(tk,ex){
   if(!ex) return{nivelNum:1,confianza:30,tipo:'N/A',modo:'SHORT'};
+  if(ex.ok===false) return{nivelNum:1,confianza:0,tipo:'SIN DATOS',modo:'SHORT',sinDatos:true};   // API falló: no mostrar un N1 falso
   const d={funding:ex.funding,adx:ex.adxReal||25,adxN:ex.adxReal||25,vRatio:ex.vR||1,absorcion:ex.absorcion||false,retroceso:ex.retroceso||0,hh24:ex.hh24||0,price:tk.price,stochK:ex.stochK||50,stochKP:ex.stochKP||50,change24:tk.change24,cvdDir:ex.cvdDirReal||'flat',whale:ex.whaleBuyReal?'buy':'neutral',wBR:ex.whaleBuyReal||false,climax:ex.climax||false,shortLiqs:ex.shortLiqs||0};
   return calcCeluNivel(d);
 }
@@ -1924,6 +2003,7 @@ function renderRace(data,extraMap){
     if(isW) prevNiveles[tk.symbol]=nivelNum;
     let stH='';
     if(isCl) stH='<span class="race-cat-badge cat-climax">💀 CLIMAX SHORT TRAP</span>';
+    else if(isW&&nv.sinDatos){ stH='<span class="race-cat-badge cat-n1" style="color:var(--text3);border-color:var(--border2);background:transparent">⚠ SIN DATOS (API)</span>'; }
     else if(isW){
       if(nivelNum===3){ stH=modo==='LONG'?'<span class="race-cat-badge cat-n3-long">⚡ N3 — LONG PREMIUM</span>':'<span class="race-cat-badge cat-n3">💀 N3 — SHORT PREMIUM</span>'; }
       else if(nivelNum===2){ stH=`<span class="race-cat-badge cat-n2">⚠ N2 — ${tipo}</span>`; }
@@ -2423,7 +2503,7 @@ function agotadoViejoRace(tk,ex){
 // GATILLO: N2+ en SHORT, sin squeeze en curso (liquidaciones de shorts), agotamiento confirmado
 // y señal de giro (absorción CVD o CVD vendedor). Stop = máximo 24h +1%; TP = 1.5R.
 function evalGatillo(tk,ex,nv){
-  if(!ex||!nv||nv.modo!=='SHORT'||nv.nivelNum<2) return null;
+  if(!ex||ex.ok===false||!nv||nv.modo!=='SHORT'||nv.nivelNum<2) return null;
   if(ex.climax) return null;
   const giro=!!ex.absorcion||ex.cvdDirReal==='down';
   const agot=calcAgotado({stochK:ex.stochK,change24:tk.change24,absorcion:ex.absorcion,cvdDir:ex.cvdDirReal,retroceso:ex.retroceso});
@@ -2463,7 +2543,7 @@ async function registrarEvento(evento,tk,ex,nv,pos,g,llegada){
     gatillo:!!g, stopGat:g?g.stop:'', tpGat:g?g.tp:'', levGat:g?g.lev:'',
     hmPctShort:hm.hmPctShort??'', wsP:hm.wsP??'', wsV:hm.wsV??'', wlP:hm.wlP??'', wlV:hm.wlV??'',
     estPump:est.estPump??'', estZona:est.estZona??'', estChoch:est.estChoch??'', estEstado:est.estEstado??'', estDecision:est.estDecision??'', btc24:est.btc24??'',
-    estBB:est.estBB??'', estRSIpk:est.estRSIpk??'', estRSInow:est.estRSInow??'', estVol:est.estVol??'', estConf:est.estConf??'',
+    estBB:est.estBB??'', estRSIpk:est.estRSIpk??'', estRSInow:est.estRSInow??'', estVol:est.estVol??'', estConf:est.estConf??'', estScore:est.estScore??'', estRetro:est.estRetro??'',
     closed:false, evalTs:0
   });
 }
@@ -2545,7 +2625,7 @@ async function evaluarLog(){
 }
 function exportTop1Log(){
   if(!top1Log.length){ showToast('Registro vacío · dejá la página abierta y se llena solo'); return; }
-  const cols=['fecha','ts','sym','evento','pos','llegada','price','ch24','funding','adx4h','vR','stochK','cvdDir','abs','climax','liqShort5m','retro','hh24','nivel','conf','nivelV1','agotV1','agotV2','gatillo','stopGat','tpGat','levGat','hmPctShort','wsP','wsV','wlP','wlV','estPump','estZona','estChoch','estEstado','estDecision','btc24','estBB','estRSIpk','estRSInow','estVol','estConf','p1h','p4h','p12h','p24h','maxUp','maxUpH','maxDn','maxDnH','up10H','up20H','dn10H','dn20H','simFijo','simGat','closed'];
+  const cols=['fecha','ts','sym','evento','pos','llegada','price','ch24','funding','adx4h','vR','stochK','cvdDir','abs','climax','liqShort5m','retro','hh24','nivel','conf','nivelV1','agotV1','agotV2','gatillo','stopGat','tpGat','levGat','hmPctShort','wsP','wsV','wlP','wlV','estPump','estZona','estChoch','estEstado','estDecision','btc24','estBB','estRSIpk','estRSInow','estVol','estConf','estScore','estRetro','p1h','p4h','p12h','p24h','maxUp','maxUpH','maxDn','maxDnH','up10H','up20H','dn10H','dn20H','simFijo','simGat','closed'];
   const rows=[...top1Log].sort((a,b)=>a.ts-b.ts).map(e=>cols.map(c=>e[c]===undefined||e[c]===null?'':e[c]));
   const csv=[cols,...rows].map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\n');
   const a=document.createElement('a'); a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(csv); a.download='log_top1_'+new Date().toISOString().split('T')[0]+'.csv'; a.click();
