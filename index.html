@@ -387,6 +387,23 @@ td.r{text-align:right;}
 .patron-box{background:rgba(255,107,0,.04);border:1px solid rgba(255,107,0,.25);padding:12px 16px;margin-top:16px;font-size:10px;color:var(--orange);font-family:"Barlow Condensed",sans-serif;font-weight:700;letter-spacing:1px;line-height:1.8;}
 .patron-title{font-size:12px;color:var(--orange);letter-spacing:2px;margin-bottom:6px;}
 .hint-box{background:rgba(0,229,255,.04);border:1px solid rgba(0,229,255,.15);padding:10px 14px;margin-bottom:16px;font-size:10px;color:var(--cyan);font-family:"Barlow Condensed",sans-serif;letter-spacing:.5px;line-height:1.7;}
+/* ═══════════ RADAR SHORT 15m ═══════════ */
+.rad{padding:10px 12px;font-family:"Barlow Condensed",sans-serif;font-weight:700;}
+.rad-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;align-items:center;}
+.rad-chip{border:1px solid var(--border2);background:var(--bg3);color:var(--text);padding:3px 9px;font-size:13px;letter-spacing:1px;cursor:help;}
+.rad-sym{font-family:"Share Tech Mono",monospace;color:var(--cyan);}
+.rad-n1{color:var(--green);border-color:var(--green2);} .rad-n2{color:var(--yellow);border-color:var(--yellow);} .rad-n3{color:var(--magenta);border-color:var(--magenta);}
+.rad-go,.rad-go3{color:var(--green);border-color:var(--green);} .rad-go3{box-shadow:0 0 10px var(--green);}
+.rad-alert{color:var(--yellow);border-color:var(--yellow);} .rad-wait,.rad-no{color:var(--text2);} .rad-bad{color:var(--red);border-color:var(--red);}
+.rad-svg{display:block;width:100%;max-width:640px;margin:0 auto;background:var(--bg);}
+.rad-svg text{font-family:"Barlow Condensed",sans-serif;font-weight:700;}
+.rad-lv1 .rad-svg{max-width:340px;}
+.rad-lv2 .rad-key{stroke-width:2.5;filter:drop-shadow(0 0 3px currentColor);}
+.rad-lv3 .rad-svg{box-shadow:0 0 18px rgba(255,0,204,.45);animation:radHalo 1.6s ease-in-out infinite;}
+.rad-blocked .rad-svg{opacity:.4;animation:none;box-shadow:none;}
+@keyframes radHalo{50%{box-shadow:0 0 6px rgba(255,0,204,.2);}}
+@media (prefers-reduced-motion:reduce){.rad-lv3 .rad-svg{animation:none;}}
+.rad-det>summary{cursor:pointer;padding:8px 16px;color:var(--text2);font:700 11px "Barlow Condensed",sans-serif;letter-spacing:2px;border-top:1px solid var(--border);}
 </style>
 </head>
 <body>
@@ -1439,6 +1456,8 @@ function renderCeluWidget(sym,d,container){
         <div style="font-family:'Barlow Condensed',sans-serif;font-size:14px;font-weight:700;color:${nc}">${tipo}</div>
       </div>
     </div>
+    <div id="rad-${sym}"><div class="heatmap-loading"><span class="spinner"></span>Radar...</div></div>
+    <details class="rad-det"${lsGet('liqscan_rad_det')?' open':''} ontoggle="lsSet('liqscan_rad_det',this.open)"><summary>DESGLOSE TÉCNICO · COINGLASS · MI PLAN</summary>
     <div class="celu-body">
       <div class="celu-gauge-wrap">
                 <div class="celu-gauge-label" style="color:${nc}">CONFIANZA: ${confianza}% (N${nivelNum})</div>
@@ -1489,6 +1508,7 @@ function renderCeluWidget(sym,d,container){
         </div>
       </div>
     </div>
+    </details>
     <div id="${spikeCid}"></div>
     <div class="celu-widget-footer">
       <span class="celu-widget-footer-l" style="color:${nc}">ESTADO: [N${nivelNum} — ${tipo}]</span>
@@ -1663,7 +1683,8 @@ async function fetchEstrategia(symbol){
     const estado=(pumpOk&&zoneHit&&retroOk&&score>=CFG.EST_SCORE_MIN)?'GATILLO':(zoneHit?'ZONA':'LEJOS');
     const data={price,pump,pumpOk,lvl4,dist4:lvl4?(lvl4-price)/price*100:null,fvg,ob,liq,tags:[...tags],zoneHit,choch,chochAgo,estado,
       bbOk,bbPoke,bbRej,bbInside,rsiPeak,rsiNow,rsiOk,volRatio,volOk,confs,
-      scoreBB,scoreRSI,scoreVol,score,retro,retroOk,barsSinceHigh,hhN};
+      scoreBB,scoreRSI,scoreVol,score,retro,retroOk,barsSinceHigh,hhN,
+      vol15:k15.v.slice(-49,-1),buy15:r15.slice(-49,-1).map(k=>+k[9])};
     estCache[ckey]={ts:Date.now(),data}; return data;
   }catch(e){ return null; }
 }
@@ -1714,11 +1735,100 @@ function copiarParaPine(sym){
   try{ navigator.clipboard.writeText(t).then(()=>showToast('Copiado · pegalo en los ajustes del indicador')); }
   catch(e){ showToast(t); }
 }
+// ══════════════════════════════════════════════════
+// RADAR SHORT 15m — solo dibuja. No calcula entradas ni llama a la API.
+// ══════════════════════════════════════════════════
+const LiqRadar=(()=>{
+  const ADX_N2=30, ADX_N3=50, MIN_MS=500;   // mismos cortes de ADX que usa calcCeluNivel
+  const pend={}, last={};
+  // ADAPTADOR: único lugar que conoce los nombres del escáner
+  function map(sym,d,n,est,hm,cg,tgt,stopP,rr,dec){
+    const wall=cg.s||(hm&&hm.ws?hm.ws.price:null);
+    return{sym,price:est.price,nivel:n.nivelNum,modo:n.modo,adx:d.adxN||d.adx||null,funding:d.funding,
+      whale:d.whale,absorcion:!!d.absorcion,
+      whalePrice:null,   // PLACEHOLDER: el escáner no calcula a qué precio actúa la ballena
+      levels:hm?hm.levels:[],wall,wallSrc:cg.s?'Coinglass':'estimada',
+      target:(tgt&&tgt<est.price)?tgt:null,targetSrc:cg.l?'Coinglass':'estimado',
+      stop:stopP,rr,dec,vol:est.vol15||[],buy:est.buy15||[]};
+  }
+  const pct=(p,px)=>(p>=px?'+':'')+((p/px-1)*100).toFixed(1)+'%';
+  const chip=(t,c,tip)=>'<span class="rad-chip '+c+'" title="'+tip+'">'+t+'</span>';
+  function svg(v){
+    const W=400,AX=150,TOP=16,BOT=270,X0=14,MAXW=208;
+    const span=Math.max(0.12,...[v.wall,v.target].filter(Boolean).map(p=>Math.abs(p/v.price-1)*1.15),0.25);
+    const y=p=>AX-(p/v.price-1)/span*(AX-TOP);
+    const adx=v.adx||0, lv=adx>=ADX_N3?3:adx>=ADX_N2?2:1;
+    const fr=(i,extra)=>'<rect x="'+i+'" y="'+i+'" width="'+(W-2*i)+'" height="'+(340-2*i)+'" rx="10" fill="none" stroke="var(--cyan)" '+extra+'/>';
+    let o='<g><title>ADX 4h '+(v.adx?Math.round(v.adx):'sin dato')+' · marco nivel '+lv+'</title>'
+      +(lv===1?fr(3,'stroke-width="1" stroke-dasharray="3 5" opacity=".6"')
+       :lv===2?fr(3,'stroke-width="2.5"')
+       :fr(2,'stroke-width="2.5" style="filter:drop-shadow(0 0 5px var(--magenta));stroke:var(--magenta)"')+fr(7,'stroke-width="1" style="stroke:var(--magenta)"'))+'</g>';
+    const mx=Math.max(...v.levels.map(l=>l.vol),1);
+    for(const l of v.levels){
+      const yy=y(l.price); if(yy<TOP||yy>BOT||l.vol/mx<0.04) continue;
+      const up=l.price>v.price, k=l.vol/mx;
+      o+='<rect x="'+X0+'" y="'+(yy-2.5).toFixed(1)+'" width="'+(k*MAXW).toFixed(1)+'" height="5" rx="1" fill="var('+(up?(k>.85?'--magenta':'--red'):'--green')+')" opacity="'+(0.3+0.7*k).toFixed(2)+'"><title>'+(up?'Liq. cortos':'Liq. longs')+' (estimada) '+fmtP(l.price)+' · '+fmtBig(l.vol)+'</title></rect>';
+    }
+    const mark=(p,col,txt,tip,cross)=>{
+      const yy=Math.max(TOP,Math.min(BOT,y(p)));
+      return '<g style="color:var('+col+')"><title>'+tip+'</title><line class="rad-key" x1="'+X0+'" x2="240" y1="'+yy+'" y2="'+yy+'" stroke="currentColor" stroke-width="1.2" stroke-dasharray="6 3"/>'
+        +(cross?'<circle cx="250" cy="'+yy+'" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M239 '+yy+'h22M250 '+(yy-11)+'v22" stroke="currentColor"/>'
+               :'<circle cx="250" cy="'+yy+'" r="4" fill="currentColor"/>')
+        +'<text x="388" y="'+(yy+6)+'" text-anchor="end" font-size="17" fill="currentColor">'+txt+'</text></g>';
+    };
+    if(v.wall&&v.wall>v.price) o+=mark(v.wall,'--red',pct(v.wall,v.price)+' PARED','Pared de cortos '+v.wallSrc+' '+fmtP(v.wall),false);
+    if(v.target) o+=mark(v.target,'--green',pct(v.target,v.price)+' IMÁN','Objetivo '+v.targetSrc+' '+fmtP(v.target),true);
+    o+='<line x1="'+X0+'" x2="386" y1="'+AX+'" y2="'+AX+'" stroke="var(--cyan)" stroke-width="2"/><circle cx="250" cy="'+AX+'" r="5" fill="var(--cyan)"/>'
+      +'<text x="388" y="'+(AX-6)+'" text-anchor="end" font-size="16" fill="var(--cyan)">'+fmtP(v.price)+'</text>';
+    if(v.funding!=null&&v.funding<0){
+      let coil=''; for(let i=0;i<4;i++) coil+='<ellipse cx="290" cy="'+(34+i*7)+'" rx="11" ry="4"/>';
+      o+='<g fill="none" stroke="var(--magenta)" stroke-width="2"><title>Funding '+v.funding.toFixed(4)+'%: cortos pagando, riesgo de mecha/squeeze (aviso, no bloquea)</title>'+coil
+        +'<path d="M306 56l12-14 8 8 18-24" stroke-dasharray="5 3"/><path d="M335 25h10v10"/></g>';
+    }
+    if(v.whale==='buy'||v.whale==='sell'||v.absorcion){
+      const c=v.whale==='buy'?'--green':v.whale==='sell'?'--red':'--magenta';
+      o+='<g style="color:var('+c+')" fill="none" stroke="currentColor"><title>Ballena 4h: '+(v.whale||'neutral')+(v.absorcion?' · absorción CVD':'')+'. Sin precio: el escáner no calcula en qué nivel actúa.</title>'
+        +'<circle cx="372" cy="286" r="4" fill="currentColor"/><circle cx="372" cy="286" r="7" opacity=".6"/><circle cx="372" cy="286" r="10" opacity=".3"/>'
+        +'<text x="352" y="291" text-anchor="end" font-size="15" fill="currentColor" stroke="none">🐋 '+(v.absorcion?'ABSORCIÓN':v.whale.toUpperCase())+'</text></g>';
+    }
+    const N=v.vol.length, vm=Math.max(...v.vol,1), bw=372/Math.max(N,1);
+    for(let i=0;i<N;i++){
+      const h=v.vol[i]/vm*34, r=v.vol[i]>0?v.buy[i]/v.vol[i]:0.5;
+      o+='<rect x="'+(X0+i*bw).toFixed(1)+'" y="'+(330-h).toFixed(1)+'" width="'+(bw*0.7).toFixed(1)+'" height="'+h.toFixed(1)+'" fill="var('+(r>=0.5?'--green':'--red')+')" opacity=".75"><title>Vela 15m: taker compra '+(r*100).toFixed(0)+'%</title></rect>';
+    }
+    return '<svg class="rad-svg" viewBox="0 0 400 340" role="img" aria-label="Radar '+v.sym+'">'+o+'</svg>';
+  }
+  function html(v){
+    const bajo=v.rr!=null&&v.rr<CFG.EST_RR_MIN;
+    const short={go3:'ENTRADA 100%',go:'ENTRADA CHICA',alert:bajo&&v.dec.row===4?'NO ENTRAR':'ALERTA',wait:'ESPERAR',no:'NO SHORT'}[v.dec.cls];
+    return '<div class="rad rad-lv'+v.nivel+(v.nivel===3&&bajo?' rad-blocked':'')+'"><div class="rad-chips">'
+      +chip(v.sym,'rad-sym','Par · Binance Futures')
+      +chip('N'+v.nivel+(v.modo==='LONG'?' LONG':''),'rad-n'+v.nivel,'Nivel CELU (no decide la entrada)')
+      +chip(short,'rad-'+(bajo&&v.dec.row===4?'bad':v.dec.cls),v.dec.txt)
+      +chip(v.rr!=null?'R:R '+v.rr.toFixed(2):'R:R —',bajo?'rad-bad':'',v.stop?'Stop '+fmtP(v.stop)+' · mínimo '+CFG.EST_RR_MIN:'Sin stop calculable')
+      +chip(fmtP(v.price),'','Precio al momento de la lectura')
+      +'</div>'+svg(v)+'</div>';
+  }
+  // agrupa actualizaciones: 1 repintado por frame, como máximo cada MIN_MS, y solo si algo cambió
+  function update(id,v){
+    pend[id]=v;
+    const L=last[id]||(last[id]={t:0,h:'',q:false});
+    if(L.q) return; L.q=true;
+    const paint=()=>{
+      L.q=false; const el=document.getElementById(id); if(!el) return;
+      const h=html(pend[id]); if(h===L.h&&el.querySelector('.rad')) return;
+      el.innerHTML=h; L.h=h; L.t=performance.now();
+    };
+    setTimeout(()=>requestAnimationFrame(paint),Math.max(0,MIN_MS-(performance.now()-L.t)));
+  }
+  return{map,update};
+})();
 async function renderEstrategia(sym,d,n){
   const el=document.getElementById('est-'+sym); if(!el) return;
   el.innerHTML='<div class="est-card"><div class="est-title">🎯 ESTRATEGIA SHORT TOP 1 · ZONA + BB · RSI · VOL</div><div class="spike-loading"><span class="spinner"></span>Leyendo 4H, 1H y 15m (Bollinger · RSI · Volumen)...</div></div>';
   const [est,btc]=await Promise.all([fetchEstrategia(sym),btcFuerte()]);
-  if(!est){ el.innerHTML='<div class="est-card"><div class="est-title">🎯 ESTRATEGIA SHORT TOP 1</div><div class="spike-inactive-msg">No se pudieron leer las velas (API)</div></div>'; return; }
+  if(!est){ el.innerHTML='<div class="est-card"><div class="est-title">🎯 ESTRATEGIA SHORT TOP 1</div><div class="spike-inactive-msg">No se pudieron leer las velas (API)</div></div>';
+    const rf=document.getElementById('rad-'+sym); if(rf) rf.innerHTML='<div class="heatmap-loading">⚠ Sin velas (API)</div>'; return; }
   const hm=(hmCache[sym]&&hmCache[sym].data)||null, cg0=cgGet(sym), px=est.price;
   // niveles de Coinglass: solo valen si están cerca del precio; si no, se muestran tachados y no se usan
   const cgOk=p=>p&&Math.abs(p/px-1)*100<=CFG.EST_CG_MAX_DIST;
@@ -1735,6 +1845,7 @@ async function renderEstrategia(sym,d,n){
   const stopP=(d.hh24>0&&d.hh24>px)?d.hh24*1.01:null;
   const rrT=(tgt&&stopP&&tgt<px)?(px-tgt)/(stopP-px):null;
   const dec=decisionEstrategia(n,est,btc,rrT);
+  LiqRadar.update('rad-'+sym,LiqRadar.map(sym,d,n,est,hm,cg,tgt,stopP,rrT,dec));
   const ok=(b,t)=>'<span class="'+(b?'est-ok':'est-no')+'">'+(b?'✔ ':'✖ ')+t+'</span>';
   const R=[['4H · Pump real', ok(est.pumpOk,'+'+est.pump.toFixed(0)+'% (mín '+CFG.EST_PUMP_MIN+'%)')]];
   // la oferta 4H solo se muestra si todavía es relevante (si el precio ya la superó por más de la tolerancia, no aporta nada)
