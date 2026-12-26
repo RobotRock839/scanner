@@ -1774,7 +1774,7 @@ const LiqRadar=(()=>{
       return '<g style="color:var('+col+')"><title>'+tip+'</title><line class="rad-key" x1="'+X0+'" x2="240" y1="'+yy+'" y2="'+yy+'" stroke="currentColor" stroke-width="1.2" stroke-dasharray="6 3"/>'
         +(cross?'<circle cx="250" cy="'+yy+'" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M239 '+yy+'h22M250 '+(yy-11)+'v22" stroke="currentColor"/>'
                :'<circle cx="250" cy="'+yy+'" r="4" fill="currentColor"/>')
-        +'<text x="388" y="'+(yy+6)+'" text-anchor="end" font-size="17" fill="currentColor">'+txt+'</text></g>';
+        +'<text x="388" y="'+(cross?Math.max(AX+20,yy+6):Math.min(AX-24,yy+6))+'" text-anchor="end" font-size="17" fill="currentColor">'+txt+'</text></g>';
     };
     if(v.wall&&v.wall>v.price) o+=mark(v.wall,'--red',pct(v.wall,v.price)+' PARED','Pared de cortos '+v.wallSrc+' '+fmtP(v.wall),false);
     if(v.target) o+=mark(v.target,'--green',pct(v.target,v.price)+' IMÁN','Objetivo '+v.targetSrc+' '+fmtP(v.target),true);
