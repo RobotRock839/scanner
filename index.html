@@ -347,6 +347,7 @@ td.r{text-align:right;}
 .mega-hist-table th{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:9px;letter-spacing:2px;color:var(--text2);text-transform:uppercase;padding:8px 10px;text-align:left;border-bottom:1px solid var(--border2);background:var(--bg3);}
 .mega-hist-table td{padding:8px 10px;border-bottom:1px solid var(--border);}
 .mega-hist-table tr:hover td{background:rgba(255,255,255,.015);}
+.mega-hist-table tbody tr{animation:none;opacity:1;}
 /* ═══════════ DIARIO ═══════════ */
 .diario-wrap{padding:0 24px 40px;}
 .diario-header{padding:14px 0 12px;border-bottom:1px solid var(--border);display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:12px;}
@@ -437,7 +438,7 @@ td.r{text-align:right;}
 <div class="tabs">
   <div class="tab active-scanner" id="tab-scanner" onclick="switchTab('scanner')">▶ SCANNER</div>
   <div class="tab" id="tab-race" onclick="switchTab('race')">🏁 CARRERA</div>
-  <div class="tab" id="tab-mega" onclick="switchTab('mega')">🚀 MEGA PUMP</div>
+  <div class="tab" id="tab-mega" onclick="switchTab('mega')">🎯 GATILLOS LONG</div>
   <div class="tab" id="tab-diario" onclick="switchTab('diario')">📓 DIARIO PUMPS</div>
 </div>
 <!-- ══════════ SCANNER ══════════ -->
@@ -535,37 +536,34 @@ td.r{text-align:right;}
     </div>
   </div>
 </div>
-<!-- ══════════ MEGA PUMP ══════════ -->
+<!-- ══════════ GATILLOS LONG ══════════ -->
 <div id="panel-mega" style="display:none">
   <div class="mega-wrap">
     <div class="mega-header">
       <div>
-        <div class="mega-title">🚀 MEGA PUMP — CYBERPUMP EXACTO</div>
-        <div class="mega-desc">Réplica fiel del Pine Script CyberPUMP (velas 4h) · Funding en vivo · Filtro tendencia 1h · R:R ≥1.2 · TP/SL con seguimiento automático</div>
+        <div class="mega-title">🎯 GATILLOS LONG — EMA 200 + VOLUMEN (15m)</div>
+        <div class="mega-desc">Arriba de la EMA 200 y volumen 1,5x · Stop móvil bajo la EMA · Top 100 de la Carrera + saltos de 4% en 1h (⚡) · Neto con 0,4% de costos · EN PRUEBA, sin validar</div>
       </div>
-      <div style="display:flex;align-items:center;gap:12px">
-        <div class="mega-cd"><div class="mega-cd-track"><div class="mega-cd-fill" id="mega-cd-fill" style="width:100%"></div></div><span id="mega-cd-txt">5:00</span></div>
-        <button class="btn" style="padding:6px 14px;font-size:12px" onclick="runMega()">↺ NOW</button>
+      <div style="display:flex;gap:8px">
+        <button class="btn" style="padding:6px 14px;font-size:12px" onclick="gatExportar()">⬇ CSV</button>
+        <button class="btn" style="padding:6px 14px;font-size:12px" onclick="gatBorrar()">BORRAR</button>
       </div>
     </div>
     <div class="mega-stats">
-      <div class="mega-stat"><span>ENTRADAS:</span><span class="mega-stat-val" style="color:var(--cyan)" id="mega-entrada">—</span></div>
-      <div class="mega-stat"><span>CANDIDATOS:</span><span class="mega-stat-val" style="color:var(--green)" id="mega-total">—</span></div>
-      <div class="mega-stat"><span>🐋 WHALE BUY:</span><span class="mega-stat-val" style="color:var(--cyan)" id="mega-whale">—</span></div>
-      <div class="mega-stat"><span>⛔ FILTRADAS:</span><span class="mega-stat-val" style="color:var(--yellow)" id="mega-filtradas">—</span></div>
-      <div class="mega-stat"><span>RESUELTAS (TP/SL):</span><span class="mega-stat-val" id="mega-resueltas">—</span></div>
-      <div class="mega-stat"><span>WINRATE:</span><span class="mega-stat-val" id="mega-winrate">—</span></div>
-      <div class="mega-stat"><span>ERRORES API:</span><span class="mega-stat-val" id="mega-apierr">—</span></div>
-      <div class="mega-stat" style="margin-left:auto;font-size:9px;color:var(--text3)">Score ≥4 = candidato · Whale BUY confirmado = ENTRADA (si pasa tendencia + R:R)</div>
+      <div class="mega-stat"><span>MIRANDO:</span><span class="mega-stat-val" id="gat-mirando">—</span></div>
+      <div class="mega-stat"><span>SEÑALES:</span><span class="mega-stat-val" style="color:var(--cyan)" id="gat-total">—</span></div>
+      <div class="mega-stat"><span>ABIERTAS:</span><span class="mega-stat-val" id="gat-abiertas">—</span></div>
+      <div class="mega-stat"><span>CERRADAS:</span><span class="mega-stat-val" id="gat-cerradas">—</span></div>
+      <div class="mega-stat"><span>GANADORAS:</span><span class="mega-stat-val" id="gat-winrate">—</span></div>
+      <div class="mega-stat"><span>PROMEDIO CERRADAS:</span><span class="mega-stat-val" id="gat-prom">—</span></div>
+      <div class="mega-stat"><span>ERRORES API:</span><span class="mega-stat-val" id="gat-err">0</span></div>
+      <div class="mega-stat" style="margin-left:auto;font-size:9px;color:var(--text3)" id="gat-estado"></div>
     </div>
     <div class="mega-tabs">
-      <button class="mega-tab active-entrada" id="mega-tab-entrada" onclick="setMegaTab('entrada')">⚡ ENTRADAS</button>
-      <button class="mega-tab" id="mega-tab-candidato" onclick="setMegaTab('candidato')">⏳ CANDIDATOS</button>
-      <button class="mega-tab" id="mega-tab-filtrada" onclick="setMegaTab('filtrada')">⛔ FILTRADAS</button>
-      <button class="mega-tab" id="mega-tab-historial" onclick="setMegaTab('historial')">📋 HISTORIAL</button>
+      <button class="mega-tab active-entrada" id="gat-tab-abiertas" onclick="gatSetVista('abiertas')">⚡ ABIERTAS</button>
+      <button class="mega-tab" id="gat-tab-cerradas" onclick="gatSetVista('cerradas')">📋 CERRADAS</button>
     </div>
-    <div class="mega-list" id="mega-list"><div class="mega-empty"><span class="spinner"></span>Escaneando todos los pares...</div></div>
-    <div style="font-size:10px;color:var(--text3);padding:10px 0;border-top:1px solid var(--border);margin-top:8px">Última actualización: <span id="mega-last-update">—</span> · <span id="mega-json-ts" style="color:var(--text3)"></span></div>
+    <div class="mega-list" id="gat-list"></div>
   </div>
 </div>
 <!-- ══════════ DIARIO ══════════ -->
@@ -674,7 +672,6 @@ if(!selectedTokens.size) selectedTokens = new Set(['BTC','ETH','SOL','PLAY','FET
 let scanning=false, refreshInterval=null;
 let raceMode='all', raceData=[], prevRacePos={}, prevNiveles={};
 let raceCdTimer=null, raceCdSecs=30, raceRunning=false, raceInit=false, raceExtraMap={};
-let megaInit=false, megaRunning=false, megaCdTimer=null, megaCdSecs=300, megaTabActual='entrada';
 // ══════════════════════════════════════════════════
 // AVISO POR WHATSAPP (CallMeBot) CUANDO HAY ENTRADA NUEVA CONFIRMADA
 // Completá estas dos líneas con tus datos de callmebot.com/whatsapp y listo.
@@ -690,7 +687,6 @@ async function sendWhatsAppAlert(msg){
     await fetch(url);
   }catch(e){ console.warn('Aviso de WhatsApp falló (no afecta al scanner):', e); }
 }
-let megaUltimaData=null, megaHistorial=lsGet(K.megaHist,[]);
 let diarioRows=lsGet(K.diario,[]);
 let alertHist=[], prevSS={}, prevAgotados=new Set(), prevClimaxSet=new Set();
 let alertOpen=false, unrL=0, unrS=0;
@@ -706,7 +702,7 @@ function switchTab(tab){
     if(el){ el.className='tab'; if(t===tab) el.classList.add('active-'+t); }
   });
   if(tab==='race' && !raceInit){ raceInit=true; runRace(); setInterval(()=>runRace(),30000); }
-  if(tab==='mega' && !megaInit){ megaInit=true; runMega(); setInterval(()=>runMega(),5*60*1000); megaCdStart(); }
+  if(tab==='mega') gatRender();
 }
 // ══════════════════════════════════════════════════
 // UTILS
@@ -2222,6 +2218,7 @@ async function runRace(){
     const em={}; top.forEach((t,i)=>{ em[t.symbol]=exR[i]||null; });
     await fetchRiesgos(data);
     renderRace(data,em); startRaceCD();
+    gatEscanear(data).catch(e=>console.warn('gatillos:',e));
     logRaceEvents(data,em).catch(e=>console.warn('registro top1:',e));
     evaluarLog().catch(()=>{});
   }catch(e){ document.getElementById('race-list').innerHTML='<div class="race-empty">Error: '+e.message+'</div>'; startRaceCD(); }
@@ -2235,400 +2232,161 @@ function setRaceMode(m){
   if(raceData.length>0) renderRace(raceData,null);
 }
 // ══════════════════════════════════════════════════
-// MEGA PUMP — CYBERPUMP EXACTO (réplica fiel del Pine Script real,
-// portado desde spike.html — reemplaza el viejo motor v2 de esta
-// solapa). Un solo modo, funding en vivo, filtro de tendencia 1h,
-// R:R mínimo, TP/SL con seguimiento automático, cooldown por símbolo,
-// y la misma protección de concurrencia/baneo 418 que el resto del
-// scanner ya usa vía fwr()/mapWithConcurrency().
+// GATILLOS LONG — réplica de "Backtest Script EMA con SL" (15m)
+// Mira las 100 primeras de la Carrera + las que saltan 4% en la última hora.
+// Anota TODAS las señales y sigue cada una hasta que toca el stop.
 // ══════════════════════════════════════════════════
-function deltaVela(k, idx){
-  const o=parseFloat(k[idx][1]), c=parseFloat(k[idx][4]), v=parseFloat(k[idx][5]);
-  return c>o ? v : c<o ? -v : 0;
-}
-function sumRange(getVal, endIdx, count){
-  let s=0;
-  for(let j=0;j<count;j++){ const idx=endIdx-j; if(idx<0) break; s+=getVal(idx); }
-  return s;
-}
-function avgRange(getVal, endIdx, count){
-  let s=0,c=0;
-  for(let j=0;j<count;j++){ const idx=endIdx-j; if(idx<0) break; s+=getVal(idx); c++; }
-  return c>0 ? s/c : 0;
-}
-function absorcionCvdAt(k, idx){
-  if(idx-9<0) return false;
-  const cvdRec  = sumRange(i=>deltaVela(k,i), idx, 5);
-  const cvdPrev = sumRange(i=>deltaVela(k,i), idx-5, 5);
-  const closeNow  = parseFloat(k[idx][4]);
-  const closeBack = parseFloat(k[idx-5][4]);
-  const prSube = closeNow > closeBack*1.005;
-  const cvdCae = cvdPrev>0 && cvdRec < cvdPrev*0.8;
-  return prSube && cvdCae;
-}
-function computeAbsConsecCountPine(k){
-  const lastIdx = k.length-1;
-  let count=0;
-  for(let i=0;i<=9;i++){
-    const idx=lastIdx-i;
-    if(idx<0) break;
-    if(absorcionCvdAt(k, idx)) count++;
-    else break;
+const GAT_KEY='liqscan_gatillos_v1';
+const GAT={ emaN:200, volN:20, volX:1.5, atrN:14, atrX:1.0, top:100, saltoPct:4, maxSaltos:30, velas:999, costo:0.002, tf:900000 };
+let gatLog=lsGet(GAT_KEY,[]), gatRunning=false, gatVela=0, gatHechos=new Set(), gatPrecios={}, gatErrores=0, gatUniverso=0;
+
+function gatInd(kl){
+  const ema=[], atr=[], volOk=[], trs=[];
+  let e=null, a=null, sumV=0;
+  for(let i=0;i<kl.length;i++){
+    const h=+kl[i][2], l=+kl[i][3], c=+kl[i][4], v=+kl[i][5];
+    e = e===null ? c : e+2/(GAT.emaN+1)*(c-e);
+    const pc = i ? +kl[i-1][4] : null;
+    const tr = pc===null ? h-l : Math.max(h-l, Math.abs(h-pc), Math.abs(l-pc));
+    if(a===null){ trs.push(tr); if(trs.length===GAT.atrN) a=trs.reduce((x,y)=>x+y,0)/GAT.atrN; }
+    else a+=(tr-a)/GAT.atrN;
+    sumV+=v; if(i>=GAT.volN) sumV-=+kl[i-GAT.volN][5];
+    ema.push(e); atr.push(a);
+    volOk.push(i>=GAT.volN-1 ? v/(sumV/GAT.volN) : null);
   }
-  return count;
+  return {ema,atr,volX:volOk};
 }
-function computeWhaleBuyPine(k, whaleMult=2.0, whaleLookback=4){
-  const n=k.length;
-  if(n<30) return false;
-  const vol=k.map(x=>parseFloat(x[5]));
-  const open=k.map(x=>parseFloat(x[1]));
-  const high=k.map(x=>parseFloat(x[2]));
-  const close=k.map(x=>parseFloat(x[4]));
-  const delta=k.map((x,i)=> close[i]>open[i] ? vol[i] : close[i]<open[i] ? -vol[i] : 0);
-  const lastIdx=n-1;
-  for(let off=0; off<whaleLookback; off++){
-    const idx=lastIdx-off;
-    if(idx-24<0) continue;
-    const volSma = avgRange(i=>vol[i], idx, 20);
-    const volRatio = volSma>0 ? vol[idx]/volSma : 1;
-    const mechaSup = high[idx] - Math.max(open[idx], close[idx]);
-    const cuerpo = Math.abs(close[idx]-open[idx]) + 1e-9;
-    const whaleBullNow = volRatio>=whaleMult && close[idx]>open[idx];
-    const absorcionVenta = mechaSup > cuerpo*1.5 && whaleBullNow;
-    const cvdVentana     = sumRange(i=>delta[i], idx, 20);
-    const cvdVentanaPrev = sumRange(i=>delta[i], idx-1, 20);
-    const cvdVals = [0,1,2,3,4].map(off2 => sumRange(i=>delta[i], idx-off2, 20));
-    const cvdSma  = cvdVals.reduce((a,b)=>a+b,0)/cvdVals.length;
-    const cvdSube = cvdVentana>cvdVentanaPrev && cvdVentana>cvdSma;
-    const whaleBuy = whaleBullNow && cvdSube && !absorcionVenta;
-    if(whaleBuy) return true;
+// Recorre las velas CERRADAS igual que el script. Devuelve si al cierre de la última hay una compra nueva.
+function gatSenal(kl){
+  if(kl.length<GAT.emaN+GAT.volN) return null;
+  const {ema,atr,volX}=gatInd(kl);
+  let pos=false, stop=null, orden=null, comprar=false;
+  for(let i=0;i<kl.length;i++){
+    const l=+kl[i][3], c=+kl[i][4];
+    if(comprar){ pos=true; comprar=false; orden=null; }
+    else if(pos && orden!==null && l<=orden){ pos=false; orden=null; }
+    if(atr[i]===null || volX[i]===null) continue;
+    const cond = c>ema[i] && volX[i]>GAT.volX;
+    const cruce = i>0 && c>ema[i] && +kl[i-1][4]<=ema[i-1];
+    if(cond && !pos && i>=GAT.emaN) comprar=true;
+    if(cruce||cond) stop=ema[i]-atr[i]*GAT.atrX;
+    if(pos) orden=stop;
   }
-  return false;
+  const n=kl.length-1;
+  return comprar ? {stop, volX:volX[n], sobreEma:(+kl[n][4]/ema[n]-1)*100} : null;
 }
-// --- Filtro AMD (Accumulation-Manipulation-Distribution) ---
-// Reemplaza al viejo cruce EMA50/200 (demasiado lento: pedía ~8+ dias de regimen
-// confirmado y bloqueaba vueltas recientes tipo M->D). Ahora el gatillo es:
-//   1) Manipulation: una vela reciente barre (mecha) el swing low de referencia
-//      pero cierra de nuevo por encima (liquidity sweep / stop hunt).
-//   2) Distribution: despues del barrido, un cierre rompe el swing high previo
-//      (CHoCH alcista = arranco el movimiento real).
-// Si todavia no hubo barrido -> sigue en Accumulation (muy temprano).
-// Si hubo barrido pero no CHoCH -> esta en Manipulation (todavia no confirma).
-const MEGA_AMD_LOOKBACK = 40;       // velas 1h para el swing de referencia
-const MEGA_AMD_TRIGGER_WINDOW = 4;  // ultimas N velas donde debe aparecer el barrido+CHoCH
-async function checkAMDMega(symbol){
-  try{
-    const kl=await fwr('https://fapi.binance.com/fapi/v1/klines?symbol='+symbol+'USDT&interval=1h&limit='+(MEGA_AMD_LOOKBACK+MEGA_AMD_TRIGGER_WINDOW+10));
-    if(!Array.isArray(kl)||kl.length<MEGA_AMD_LOOKBACK+MEGA_AMD_TRIGGER_WINDOW) return null;
-    const highs=kl.map(x=>parseFloat(x[2])), lows=kl.map(x=>parseFloat(x[3])), closes=kl.map(x=>parseFloat(x[4]));
-    const n=kl.length;
-    const winStart=n-MEGA_AMD_TRIGGER_WINDOW;
-    const lookStart=Math.max(0,winStart-MEGA_AMD_LOOKBACK);
-    // Swing low de referencia (zona de Acumulacion), fuera de la ventana de disparo
-    let swingLowIdx=lookStart;
-    for(let i=lookStart;i<winStart;i++){ if(lows[i]<lows[swingLowIdx]) swingLowIdx=i; }
-    const swingLow=lows[swingLowIdx];
-    // Swing high de referencia: el ultimo techo entre ese minimo y la ventana de disparo
-    let swingHigh=-Infinity;
-    for(let i=swingLowIdx;i<winStart;i++){ if(highs[i]>swingHigh) swingHigh=highs[i]; }
-    if(swingHigh===-Infinity) return null;
-    // Manipulation: mecha perfora el swingLow pero el cierre queda por encima (barrido de liquidez)
-    let sweep=false, sweepIdx=-1;
-    for(let i=winStart;i<n;i++){ if(lows[i]<swingLow && closes[i]>swingLow){ sweep=true; sweepIdx=i; break; } }
-    // Distribution: despues del barrido, un cierre rompe el swingHigh (CHoCH alcista)
-    let chochUp=false;
-    if(sweep){ for(let i=sweepIdx;i<n;i++){ if(closes[i]>swingHigh){ chochUp=true; break; } } }
-    return{ sweep, chochUp, swingLow, swingHigh, amdOk: sweep && chochUp };
-  }catch(e){ return null; }
-}
-async function calcTechoMega(symbol, price){
-  const pair=symbol+'USDT';
-  const RNG_PCT=0.15;
-  try{
-    const dep=await fwr('https://fapi.binance.com/fapi/v1/depth?symbol='+pair+'&limit=500');
-    if(!dep||!dep.asks) return null;
-    const asks=dep.asks.map(a=>({p:+a[0],u:+a[0]*+a[1]})).filter(a=>a.p>price&&a.p<=price*(1+RNG_PCT));
-    if(!asks.length) return null;
-    const bucketSize=(price*RNG_PCT)/20;
-    const walls=Array.from({length:20},(_,i)=>({
-      price:price+(i*bucketSize),
-      usd:asks.filter(a=>a.p>=price+(i*bucketSize)&&a.p<price+((i+1)*bucketSize)).reduce((s,a)=>s+a.u,0)
-    }));
-    const top=[...walls].sort((a,b)=>b.usd-a.usd)[0];
-    return{techoPrice:top.price,techoUsd:top.usd};
-  }catch(e){ return null; }
-}
-const MEGA_TP_FIXED_PCT = 0.10;
-const MEGA_RESULT_WINDOW_MS = 24*60*60*1000;
-const MEGA_MIN_RR = 1.2;
-const MEGA_COOLDOWN_HOURS = 12;
-async function fetchMegaData(symbol){
-  const pair=symbol+'USDT';
-  try{
-    const[kl,fr]=await Promise.allSettled([
-      fwr('https://fapi.binance.com/fapi/v1/klines?symbol='+pair+'&interval=4h&limit=80'),
-      fwr('https://fapi.binance.com/fapi/v1/fundingRate?symbol='+pair+'&limit=1')
-    ]);
-    if(kl.status!=='fulfilled'||!Array.isArray(kl.value)||kl.value.length<30) return null;
-    const k=kl.value;
-    const funding=fr.status==='fulfilled'&&fr.value[0]?parseFloat(fr.value[0].fundingRate)*100:0;
-    if(funding>=0) return null;
-    const cls=k.map(x=>parseFloat(x[4]));
-    const vols=k.map(x=>parseFloat(x[5]));
-    const vSma=vols.slice(-21,-1).reduce((a,b)=>a+b,0)/20;
-    const vRatio=vSma>0?vols[vols.length-1]/vSma:1;
-    const adx=cADX(k,14);
-    const stR=cStochRSI(cls,14,14,3,3), stochK=stR.k;
-    const sqz=cSqzMom(k);
-    const absConsecCnt=computeAbsConsecCountPine(k);
-    let score=0,tipo='candidato';
-    if(funding<-0.01) score+=2; else score+=1;
-    if(vRatio<0.5) score+=2; else if(vRatio<1.0) score+=1;
-    if(adx<=15) score+=2; else if(adx<=25) score+=1;
-    if(sqz.virando) score+=2; else if(sqz.subiendo||sqz.positivo) score+=1;
-    if(absConsecCnt>=3) score+=2; else if(absConsecCnt>=1) score+=1;
-    if(stochK<15) score+=2; else if(stochK<25) score+=1;
-    if(stochK<20&&vRatio<0.5) tipo='spring'; else if(absConsecCnt>=2) tipo='absorcion';
-    // Proxy de "Manipulation" alternativo al barrido clásico: compresión silenciosa
-    // (spring) o absorción de CVD repetida. En microcaps de poca liquidez el precio
-    // muchas veces no vuelve a barrer un mínimo con mecha (no hay stops suficientes
-    // para cazar) — en cambio comprime y rompe directo. Confirmado con USELESS/STAR/ARB:
-    // los 3 mejores movers del día pasaron por spring/absorción, ninguno mostró sweep.
-    const springOrAbsorcion = (stochK<20&&vRatio<0.5) || absConsecCnt>=2;
-    if(score<4) return null;
-    const whaleBuy=computeWhaleBuyPine(k);
-    if(whaleBuy){ score+=3; tipo='entrada'; }
-    const refWindow=cls.slice(-30,-4);
-    const refLow=refWindow.length?Math.min(...refWindow):cls[Math.max(0,cls.length-5)];
-    const price=cls[cls.length-1];
-    return{symbol,funding,adx,vRatio,whaleBuy,absorcionCnt:absConsecCnt,stochK,sqzVirando:sqz.virando,sqzSubiendo:sqz.subiendo,springOrAbsorcion,score,scoreMax:15,price,tipo,refLow};
-  }catch(e){ return null; }
-}
-function saveMegaHist(){ lsSet(K.megaHist,megaHistorial); }
-function megaYaAlertado(symbol){
-  const activa=megaHistorial.find(x=>x.symbol===symbol&&x.tipo==='entrada'&&!x.resultado);
-  if(activa) return true;
-  const reciente=megaHistorial.find(x=>x.symbol===symbol&&x.tipo==='entrada'&&x.resultado&&(Date.now()-x.resueltoTs)<MEGA_COOLDOWN_HOURS*60*60*1000);
-  return !!reciente;
-}
-function evaluarResultadosMega(priceMap){
-  let huboCambios=false;
-  for(const h of megaHistorial){
-    if(h.tipo!=='entrada' || h.resultado) continue;
-    const priceNow=priceMap[h.symbol];
-    if(priceNow===undefined||isNaN(priceNow)) continue;
-    const edadMs=Date.now()-h.ts;
-    if(h.tpPrice!=null && priceNow>=h.tpPrice){ h.resultado='TP'; h.resultadoPct=((priceNow-h.price)/h.price*100); h.resueltoTs=Date.now(); huboCambios=true; }
-    else if(h.slPrice!=null && priceNow<=h.slPrice){ h.resultado='SL'; h.resultadoPct=((priceNow-h.price)/h.price*100); h.resueltoTs=Date.now(); huboCambios=true; }
-    else if(edadMs>=MEGA_RESULT_WINDOW_MS){ h.resultado='EXPIRADO'; h.resultadoPct=((priceNow-h.price)/h.price*100); h.resueltoTs=Date.now(); huboCambios=true; }
+// Sigue una señal anotada: mismo stop móvil que el script. kl incluye la vela en curso.
+function gatSeguir(rec, kl, ahora){
+  const i0=kl.findIndex(k=>+k[0]===rec.t);
+  if(i0<1) return false;
+  const {ema,atr,volX}=gatInd(kl);
+  let stop=ema[i0-1]-atr[i0-1]*GAT.atrX, orden=null, max=rec.precio;
+  for(let i=i0;i<kl.length;i++){
+    const o=+kl[i][1], h=+kl[i][2], l=+kl[i][3], c=+kl[i][4];
+    if(orden!==null && l<=orden){
+      rec.salida=Math.min(o,orden); rec.tSalida=+kl[i][0]; rec.max=Math.max(max,o);
+      rec.neto=gatNeto(rec.precio,rec.salida); return true;
+    }
+    max=Math.max(max,h);
+    if(+kl[i][6]<ahora){
+      const cond=c>ema[i] && volX[i]>GAT.volX, cruce=c>ema[i] && +kl[i-1][4]<=ema[i-1];
+      if(cruce||cond) stop=ema[i]-atr[i]*GAT.atrX;
+      orden=stop;
+    }
   }
-  if(huboCambios) saveMegaHist();
-  return huboCambios;
+  rec.max=max; rec.stop=orden??stop; rec.actual=+kl[kl.length-1][4]; rec.neto=gatNeto(rec.precio,rec.actual);
+  return true;
 }
-function calcularWinrateMega(){
-  const entradas=megaHistorial.filter(h=>h.tipo==='entrada');
-  const resueltas=entradas.filter(h=>h.resultado==='TP'||h.resultado==='SL');
-  const wins=resueltas.filter(h=>h.resultado==='TP').length;
-  const total=resueltas.length;
-  return{ total, wins, pct: total>0 ? (wins/total*100) : null };
+function gatNeto(entrada,salida){ return (salida*(1-GAT.costo)/(entrada*(1+GAT.costo))-1)*100; }
+function gatGuardar(){ if(gatLog.length>3000) gatLog=gatLog.slice(0,3000); lsSet(GAT_KEY,gatLog); }
+
+// Monedas a mirar: top de la Carrera + saltos de precio (usa los tickers que la Carrera ya baja, sin pedidos extra)
+function gatLista(data){
+  const ahora=Date.now();
+  const saltos=[];
+  data.forEach((t,i)=>{
+    const h=(gatPrecios[t.symbol]||[]).filter(x=>ahora-x[0]<3600000);
+    if(i>=GAT.top && h.length){ const s=(t.price/Math.min(...h.map(x=>x[1]))-1)*100; if(s>=GAT.saltoPct) saltos.push({symbol:t.symbol,s}); }
+    if(!h.length || ahora-h[h.length-1][0]>=55000) h.push([ahora,t.price]);
+    gatPrecios[t.symbol]=h;
+  });
+  saltos.sort((a,b)=>b.s-a.s);
+  return [...data.slice(0,GAT.top).map(t=>t.symbol), ...saltos.slice(0,GAT.maxSaltos).map(t=>t.symbol)];
 }
-// ══════════════════════════════════════════════════
-// PRECARGA MEGA PUMP DESDE mega-resultados.json
-// (generado por run-mega.mjs vía GitHub Actions cada 15 min — ver
-// .github/workflows/mega-screener.yml). Solo pinta al instante lo último
-// que ya calculó la corrida automática mientras se abre el tab; en ningún
-// momento reemplaza ni interfiere con runMega() / el botón ↺ NOW, que
-// siguen escaneando en vivo exactamente igual que antes.
-// ══════════════════════════════════════════════════
-async function preloadMegaFromJson(){
+async function gatEscanear(data){
+  const lista=gatLista(data);
+  gatUniverso=lista.length;
+  if(gatRunning) return;
+  const vela=Math.floor(Date.now()/GAT.tf);
+  if(Date.now()-vela*GAT.tf<5000) return;            // esperar a que Binance cierre la vela
+  if(vela!==gatVela){ gatVela=vela; gatHechos=new Set(); gatErrores=0; }
+  const abiertas=gatLog.filter(r=>r.salida==null).map(r=>r.symbol);
+  const faltan=[...new Set([...lista,...abiertas])].filter(s=>!gatHechos.has(s));
+  if(!faltan.length) return;
+  gatRunning=true; gatRender();
   try{
-    const r = await fetch('mega-resultados.json?t=' + Date.now(), { cache: 'no-store' });
-    if(!r.ok) return;
-    const j = await r.json();
-    if(megaUltimaData) return; // ya hay datos (runMega ya corrió/está corriendo), no pisar
-    const combinado = [...(j.entradas||[]), ...(j.filtradas||[]), ...(j.otros||[])];
-    if(!combinado.length) return;
-    megaUltimaData = combinado;
-    if(megaTabActual!=='historial') renderMegaCards(megaUltimaData);
-    const ts=document.getElementById('mega-json-ts');
-    if(ts) ts.textContent = 'Última corrida automática: ' + new Date(j.generadoEn).toLocaleString('es-AR');
-  }catch(e){ /* sin mega-resultados.json todavía (primera corrida del workflow) o red no disponible: no pasa nada, runMega() sigue funcionando igual */ }
-}
-function setMegaTab(tab){
-  megaTabActual=tab;
-  ['entrada','candidato','filtrada','historial'].forEach(t=>{ const el=document.getElementById('mega-tab-'+t); if(el){ el.className='mega-tab'; if(t===tab) el.classList.add('active-'+t); } });
-  if(tab==='historial'){ renderMegaHistorial(); return; }
-  if(megaUltimaData) renderMegaCards(megaUltimaData);
-}
-function renderMegaCard(d,idx){
-  const isFiltrada=d.tipo==='filtrada';
-  const nc=d.tipo==='entrada'?'var(--cyan)':d.tipo==='spring'?'var(--purple)':d.tipo==='absorcion'?'var(--magenta)':isFiltrada?'var(--yellow)':'var(--green)';
-  const adxC=d.adx<=15?'var(--cyan)':d.adx<=25?'var(--green)':d.adx<=35?'var(--yellow)':'var(--text2)';
-  const scoreC=d.score>=8?'var(--cyan)':d.score>=5?'var(--green)':'var(--yellow)';
-  const scoreMax=d.scoreMax||15;
-  const dots=Array.from({length:scoreMax},(_,i)=>`<div style="width:8px;height:4px;background:${i<d.score?scoreC:'var(--border2)'}"></div>`).join('');
-  let badge='';
-  if(isFiltrada) badge='<span class="mega-badge mega-badge-filtrada">⛔ FILTRADA</span>';
-  else if(d.tipo==='entrada'&&!d.resultado) badge='<span class="mega-badge mega-badge-entrada">⚡ ENTRADA CONFIRMADA</span>';
-  else if(d.resultado==='TP') badge='<span class="mega-badge mega-badge-tp">✅ TP +'+d.resultadoPct.toFixed(1)+'%</span>';
-  else if(d.resultado==='SL') badge='<span class="mega-badge mega-badge-sl">❌ SL '+d.resultadoPct.toFixed(1)+'%</span>';
-  else if(d.resultado==='EXPIRADO') badge='<span class="mega-badge mega-badge-exp">⌛ EXPIRADO</span>';
-  else if(d.tipo==='spring') badge='<span class="mega-badge mega-badge-spring">🌀 SPRING PURO</span>';
-  else if(d.tipo==='absorcion') badge='<span class="mega-badge mega-badge-absorcion">🔄 ABSORCIÓN CVD</span>';
-  else badge='<span class="mega-badge mega-badge-candidato">⏳ CANDIDATO</span>';
-  const sqzH=d.sqzVirando?'<span style="font-size:9px;color:var(--green);font-family:\'Barlow Condensed\',sans-serif;font-weight:700">🌀 SQZ VIRANDO ▲</span>':d.sqzSubiendo?'<span style="font-size:9px;color:var(--green);opacity:.7;font-family:\'Barlow Condensed\',sans-serif;font-weight:700">🌀 SQZ SUBIENDO</span>':'';
-  const absH=d.absorcionCnt>0?`<span style="font-size:9px;color:var(--magenta);font-family:'Barlow Condensed',sans-serif;font-weight:700">🔄 ABSORC. x${d.absorcionCnt}</span>`:'';
-  const motivoH=isFiltrada&&d.motivo?`<div style="font-size:9px;color:var(--yellow);font-family:'Barlow Condensed',sans-serif;font-weight:700;margin-top:4px">⛔ ${d.motivo}</div>`:'';
-  const tpslH=(d.tipo==='entrada'&&d.tpPrice)?`<div style="font-size:9px;color:var(--text2);font-family:'Barlow Condensed',sans-serif;margin-top:4px">🎯 TP: ${fmtP(d.tpPrice)} · 🛑 SL: ${d.slPrice?fmtP(d.slPrice):'—'} · R:R ${d.rr?d.rr.toFixed(2):'—'}${d.amdVia?' · 🌊 AMD vía '+(d.amdVia==='sweep+choch'?'sweep+CHoCH':'spring+SqzMom'):''}</div>`:'';
-  return`<div class="mega-card tipo-${d.tipo}" style="animation-delay:${idx*0.05}s;border-left-color:${nc}">
-    <div style="min-width:110px">
-      <div class="mega-sym">${d.symbol}</div>
-      <div style="font-size:9px;color:var(--text3);letter-spacing:1px;margin-top:2px">USDT PERP</div>
-      <div style="margin-top:6px">${badge}</div>
-      <div style="display:flex;flex-direction:column;gap:3px;margin-top:6px">${sqzH}${absH}</div>
-    </div>
-    <div class="mega-metrics">
-      <div class="mega-metric"><div class="mega-metric-label">PRECIO</div><div class="mega-metric-val" style="color:#fff">${fmtP(d.price)}</div></div>
-      <div class="mega-metric"><div class="mega-metric-label">FUNDING</div><div class="mega-metric-val" style="color:var(--green)">${d.funding>=0?'+':''}${d.funding.toFixed(4)}%</div></div>
-      <div class="mega-metric"><div class="mega-metric-label">ADX</div><div class="mega-metric-val" style="color:${adxC}">${Math.round(d.adx)}</div></div>
-      <div class="mega-metric"><div class="mega-metric-label">VOL</div><div class="mega-metric-val" style="color:${d.vRatio<0.5?'var(--cyan)':'var(--green)'}">${d.vRatio.toFixed(2)}x</div></div>
-      <div class="mega-metric"><div class="mega-metric-label">STOCH K</div><div class="mega-metric-val" style="color:${d.stochK<20?'var(--cyan)':d.stochK<30?'var(--green)':'var(--text2)'}">${Math.round(d.stochK)}</div></div>
-    </div>
-    <div style="text-align:right;min-width:130px">
-      <div style="font-size:9px;color:var(--text3);letter-spacing:2px;font-family:'Barlow Condensed',sans-serif;margin-bottom:4px">SCORE CYBERPUMP</div>
-      <div style="font-family:'Barlow Condensed',sans-serif;font-size:26px;font-weight:900;color:${scoreC}">${d.score}/${scoreMax}</div>
-      <div style="display:flex;gap:2px;justify-content:flex-end;margin-top:4px;flex-wrap:wrap">${dots}</div>
-      ${tpslH}${motivoH}
-      ${d.whaleBuy&&!isFiltrada?'<div style="font-size:9px;color:var(--cyan);font-family:\'Barlow Condensed\',sans-serif;font-weight:700;margin-top:6px;letter-spacing:1px">🐋 WHALE BUY CONFIRMADO</div>':!isFiltrada?'<div style="font-size:9px;color:var(--text3);font-family:\'Barlow Condensed\',sans-serif;margin-top:6px">Esperando whale BUY...</div>':''}
-    </div>
-  </div>`;
-}
-function renderMegaCards(candidatos){
-  const list=document.getElementById('mega-list'); if(!list) return;
-  let filtrados;
-  if(megaTabActual==='entrada') filtrados=candidatos.filter(d=>d.tipo==='entrada');
-  else if(megaTabActual==='filtrada') filtrados=candidatos.filter(d=>d.tipo==='filtrada');
-  else filtrados=candidatos.filter(d=>d.tipo!=='entrada'&&d.tipo!=='filtrada');
-  if(!filtrados.length){ list.innerHTML=`<div class="mega-empty">${megaTabActual==='entrada'?'Sin entradas confirmadas todavía':megaTabActual==='filtrada'?'Sin señales filtradas por AMD/R:R':'Sin candidatos con funding negativo ahora'}</div>`; return; }
-  list.innerHTML=filtrados.map((d,i)=>renderMegaCard(d,i)).join('');
-}
-function renderMegaHistorial(){
-  const list=document.getElementById('mega-list'); if(!list) return;
-  const entradas=megaHistorial.filter(h=>h.tipo==='entrada');
-  if(!entradas.length){ list.innerHTML='<div class="mega-empty">Sin historial de entradas todavía</div>'; return; }
-  list.innerHTML=`<table class="mega-hist-table"><thead><tr><th>FECHA</th><th>TOKEN</th><th>RESULTADO</th><th>SCORE</th><th>PRECIO ENTRADA</th><th>TP</th><th>SL</th><th>R:R</th><th>FUNDING</th></tr></thead><tbody>${entradas.map(h=>{
-    const rc=h.resultado==='TP'?'var(--green)':h.resultado==='SL'?'var(--red)':h.resultado==='EXPIRADO'?'var(--text2)':'var(--cyan)';
-    const rt=h.resultado==='TP'?'✅ TP +'+ (h.resultadoPct||0).toFixed(1)+'%':h.resultado==='SL'?'❌ SL '+(h.resultadoPct||0).toFixed(1)+'%':h.resultado==='EXPIRADO'?'⌛ EXPIRADO':'⚡ PENDIENTE';
-    return`<tr><td style="color:var(--text3);font-size:10px">${new Date(h.ts).toLocaleString('es-AR')}</td><td style="font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:15px;color:#fff">${h.symbol}</td><td style="color:${rc};font-weight:700">${rt}</td><td style="font-family:'Barlow Condensed',sans-serif;font-weight:700;color:var(--cyan)">${h.score}/${h.scoreMax||15}</td><td style="color:var(--text2)">${fmtP(h.price)}</td><td style="color:var(--green)">${h.tpPrice?fmtP(h.tpPrice):'—'}</td><td style="color:var(--red)">${h.slPrice?fmtP(h.slPrice):'—'}</td><td style="color:var(--text2)">${h.rr?h.rr.toFixed(2):'—'}</td><td style="color:${h.funding<0?'var(--green)':'var(--red)'}">${h.funding!=null?(h.funding>=0?'+':'')+h.funding.toFixed(4)+'%':'—'}</td></tr>`;
-  }).join('')}</tbody></table>`;
-}
-function megaCdStart(){
-  clearInterval(megaCdTimer); megaCdSecs=300;
-  const fill=document.getElementById('mega-cd-fill'), txt=document.getElementById('mega-cd-txt');
-  function tick(){ const p=(megaCdSecs/300)*100; if(fill){ fill.style.width=p+'%'; fill.style.background=p>50?'var(--green)':p>25?'var(--yellow)':'var(--red)'; } if(txt){ const m=Math.floor(megaCdSecs/60),s=megaCdSecs%60; txt.textContent=m+':'+(s<10?'0':'')+s; } if(megaCdSecs>0) megaCdSecs--; }
-  tick(); megaCdTimer=setInterval(tick,1000);
-}
-const MEGA_SYMBOL_CONCURRENCY=4;
-const MEGA_BATCH_DELAY_BASE=300, MEGA_BATCH_DELAY_MAX=4000;
-let megaBatchDelay=MEGA_BATCH_DELAY_BASE;
-async function runMega(){
-  if(megaRunning) return; megaRunning=true;
-  apiErrorsThisCycle=0; banDetected=false;
-  const btn=document.querySelector('#panel-mega .btn'); if(btn){ btn.textContent='⟳'; btn.disabled=true; }
-  const list=document.getElementById('mega-list');
-  if(list&&megaTabActual!=='historial') list.innerHTML='<div class="mega-empty"><span class="spinner"></span>Escaneando todos los pares de Binance...</div>';
-  try{
-    const r=await fetch('https://fapi.binance.com/fapi/v1/ticker/24hr');
-    const tickers=await r.json();
-    const pairs=tickers.filter(t=>t.symbol.endsWith('USDT')&&!t.symbol.includes('_')&&!['USDC','BUSD','TUSD','USDP','DAI','FDUSD'].some(s=>t.symbol.startsWith(s))).map(t=>t.symbol.replace('USDT',''));
-    const priceMap={};
-    tickers.forEach(t=>{ if(t.symbol.endsWith('USDT')) priceMap[t.symbol.replace('USDT','')]=parseFloat(t.lastPrice); });
-    evaluarResultadosMega(priceMap);
-    const candidatos=[];
-    const BATCH=20;
-    let processed=0;
-    for(let i=0;i<pairs.length;i+=BATCH){
-      const batch=pairs.slice(i,i+BATCH);
-      const results=await mapWithConcurrency(batch, MEGA_SYMBOL_CONCURRENCY, s=>fetchMegaData(s));
-      for(const d of results){
-        if(!d) continue;
-        if(d.tipo==='entrada'){
-          if(megaYaAlertado(d.symbol)) continue;
-          const techo=await calcTechoMega(d.symbol, d.price);
-          const tpFixedPrice=d.price*(1+MEGA_TP_FIXED_PCT);
-          const tpPrice = techo && techo.techoPrice ? Math.min(techo.techoPrice, tpFixedPrice) : tpFixedPrice;
-          const slPrice = d.refLow || null;
-          const rr = (slPrice!=null && d.price>slPrice) ? (tpPrice-d.price)/(d.price-slPrice) : null;
-          const amd = await checkAMDMega(d.symbol);
-          const amdStrict = amd ? amd.amdOk : false;
-          // Camino alternativo de Manipulation+Distribution para microcaps que no
-          // barren un mínimo con mecha: si viene de spring/absorción (compresión +
-          // absorción de CVD, ya detectados) y el SqzMom recién "viró" a positivo
-          // (giro de momentum = proxy de CHoCH), se acepta como confirmado también.
-          const altPath = !!(d.springOrAbsorcion && d.sqzVirando);
-          const trendOk = amdStrict || altPath;
-          const rrOk = rr!=null && rr>=MEGA_MIN_RR;
-          if(trendOk && rrOk){
-            const amdVia = amdStrict ? 'sweep+choch' : 'spring+sqz';
-            candidatos.push({...d, tpPrice, slPrice, rr, techoPrice:techo?techo.techoPrice:null, amdSweep:amd?amd.sweep:false, amdChoch:amd?amd.chochUp:false, amdVia});
-            megaHistorial.unshift({...d, tpPrice, slPrice, rr, resultado:null, resultadoPct:null, ts:Date.now(), amdVia});
-            saveMegaHist();
-            sendWhatsAppAlert('🚀 MEGA PUMP ENTRADA: '+d.symbol+'\nPrecio: '+fmtP(d.price)+'\nScore: '+d.score+'/'+d.scoreMax+'\nTP: '+fmtP(tpPrice)+' · SL: '+(slPrice?fmtP(slPrice):'—')+' · R:R '+rr.toFixed(2)+'\nAMD vía: '+(amdStrict?'sweep+CHoCH':'spring+SqzMom'));
-          }else{
-            let motivo;
-            if(!trendOk){
-              if(amd && amd.sweep && !amd.chochUp) motivo = 'AMD: barrido sin CHoCH y sin compresión/absorción con giro (Manipulation sin confirmar)';
-              else if(d.springOrAbsorcion && !d.sqzVirando) motivo = 'AMD: compresión/absorción sin giro de momentum (Manipulation sin confirmar D)';
-              else motivo = 'AMD: sin barrido de liquidez 1h ni compresión/absorción (todavía en Accumulation)';
-            }else{
-              motivo = `R:R insuficiente (${rr!=null?rr.toFixed(2):'N/A'} < ${MEGA_MIN_RR})`;
-            }
-            candidatos.push({...d, tipo:'filtrada', motivo});
-          }
-        }else{
-          candidatos.push(d);
-        }
-      }
-      processed+=batch.length;
-      if(list&&megaTabActual!=='historial') list.innerHTML=`<div class="mega-empty"><span class="spinner"></span>Escaneando... ${processed}/${pairs.length} pares · ${candidatos.length} candidatos · ${candidatos.filter(d=>d.tipo==='entrada').length} entradas${apiErrorsThisCycle?` · ⚠ ${apiErrorsThisCycle} errores API`:''}</div>`;
-      if(banDetected) break;
-      await new Promise(res=>setTimeout(res,megaBatchDelay));
+    const nuevas=[];
+    await mapWithConcurrency(faltan,4,async s=>{
+      let kl;
+      try{ kl=await fwr('https://fapi.binance.com/fapi/v1/klines?symbol='+s+'USDT&interval=15m&limit='+GAT.velas,1); }
+      catch(e){ gatErrores++; return; }
+      if(!Array.isArray(kl)||!kl.length){ gatErrores++; return; }
+      gatHechos.add(s);
+      const ahora=Date.now();
+      gatLog.filter(r=>r.symbol===s && r.salida==null).forEach(r=>gatSeguir(r,kl,ahora));
+      const cerradas=kl.filter(k=>+k[6]<ahora);
+      const vivo=kl[cerradas.length];
+      if(!vivo || !lista.includes(s)) return;
+      const t=+vivo[0];
+      if(gatLog.some(r=>r.symbol===s && (r.t===t || r.salida==null))) return;
+      const g=gatSenal(cerradas); if(!g) return;
+      const puesto=data.findIndex(d=>d.symbol===s)+1, tk=data[puesto-1];
+      const precio=+vivo[4];
+      if(precio<=g.stop) return;
+      const x=raceExtraMap[s]||await fetchAgotData(s).catch(()=>null)||{};
+      const rec={ symbol:s, t, visto:ahora, precio, precioScript:+vivo[1], stopInicial:g.stop, stop:g.stop, volX:g.volX, sobreEma:g.sobreEma,
+        puesto, cambio24:tk?tk.change24:null, via:puesto<=GAT.top?'carrera':'salto',
+        funding:x.funding??null, stochK4h:x.ok?x.stochK:null, vol4h:x.ok?x.vR:null, adx4h:x.ok?x.adxReal:null, whale:x.ok?!!x.whaleBuyReal:null,
+        max:precio, actual:precio, salida:null, tSalida:null, neto:gatNeto(precio,precio) };
+      gatLog.unshift(rec); nuevas.push(rec);
+    });
+    gatGuardar();
+    if(nuevas.length){
+      const syms=nuevas.map(r=>r.symbol).slice(0,4).join(' · ');
+      addAlert('mega-entrada','GATILLO LONG',syms,null);
+      if('Notification'in window&&Notification.permission==='granted') new Notification('🎯 GATILLO LONG',{body:syms});
     }
-    if(banDetected){
-      if(list) list.innerHTML='<div class="mega-empty" style="color:var(--red)">⛔ Binance devolvió HTTP 418 — tu IP quedó baneada temporalmente. El escaneo se detuvo solo. Esperá unos minutos antes de tocar ↺ NOW de nuevo.</div>';
-      megaBatchDelay=MEGA_BATCH_DELAY_MAX;
-    }else if(apiErrorsThisCycle>0){
-      megaBatchDelay=Math.min(MEGA_BATCH_DELAY_MAX, Math.round(megaBatchDelay*1.6)+50);
-    }else if(megaBatchDelay>MEGA_BATCH_DELAY_BASE){
-      megaBatchDelay=Math.max(MEGA_BATCH_DELAY_BASE, Math.round(megaBatchDelay*0.7));
-    }
-    candidatos.sort((a,b)=>{ const tp=t=>t==='entrada'?4:t==='filtrada'?3:t==='spring'?2:t==='absorcion'?2:1; if(tp(a.tipo)!==tp(b.tipo)) return tp(b.tipo)-tp(a.tipo); return b.score-a.score; });
-    megaUltimaData=candidatos;
-    const entradasActivas=megaHistorial.filter(h=>h.tipo==='entrada'&&!h.resultado).length;
-    const wr=calcularWinrateMega();
-    document.getElementById('mega-entrada').textContent=entradasActivas||'—';
-    document.getElementById('mega-total').textContent=candidatos.length||'—';
-    document.getElementById('mega-whale').textContent=candidatos.filter(d=>d.whaleBuy).length||'—';
-    document.getElementById('mega-filtradas').textContent=candidatos.filter(d=>d.tipo==='filtrada').length||'—';
-    document.getElementById('mega-resueltas').textContent=wr.total||'—';
-    const wrEl=document.getElementById('mega-winrate');
-    wrEl.textContent = wr.pct!=null ? wr.pct.toFixed(0)+'%' : '—';
-    wrEl.style.color = wr.pct==null ? 'var(--text)' : wr.pct>=50 ? 'var(--green)' : 'var(--red)';
-    const errEl=document.getElementById('mega-apierr');
-    errEl.textContent=apiErrorsThisCycle;
-    errEl.style.color=apiErrorsThisCycle===0?'var(--text)':apiErrorsThisCycle<10?'var(--yellow)':'var(--red)';
-    if(!banDetected) renderMegaCards(candidatos);
-    document.getElementById('mega-last-update').textContent=new Date().toLocaleTimeString('es-AR');
-    const nuevasEntradas=candidatos.filter(d=>d.tipo==='entrada');
-    if(nuevasEntradas.length>0){
-      const syms=nuevasEntradas.map(d=>d.symbol);
-      addAlert('mega-entrada','MEGA PUMP',syms.slice(0,3).join(' · ')+' · Whale BUY confirmado · AMD (sweep+CHoCH) OK · R:R≥'+MEGA_MIN_RR,null);
-      if('Notification'in window&&Notification.permission==='granted') new Notification('🚀 MEGA PUMP — ENTRADA',{body:syms.slice(0,3).join(', '),silent:false});
-    }
-  }catch(e){ if(list) list.innerHTML='<div class="mega-empty">Error: '+e.message+'</div>'; }
-  if(btn){ btn.textContent='↺ NOW'; btn.disabled=false; }
-  megaRunning=false; megaCdStart();
+  }finally{ gatRunning=false; gatRender(); }
 }
+let gatVista='abiertas';
+function gatSetVista(v){ gatVista=v; gatRender(); }
+function gatHora(ts){ return new Date(ts).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}); }
+function gatPct(n){ return n==null?'—':(n>=0?'+':'')+n.toFixed(2)+'%'; }
+function gatRender(){
+  const list=document.getElementById('gat-list'); if(!list) return;
+  const cer=gatLog.filter(r=>r.salida!=null), gan=cer.filter(r=>r.neto>0).length;
+  const prom=cer.length?cer.reduce((a,r)=>a+r.neto,0)/cer.length:null;
+  const set=(id,v)=>{ document.getElementById(id).textContent=v; };
+  set('gat-mirando',gatUniverso||'—'); set('gat-total',gatLog.length); set('gat-abiertas',gatLog.length-cer.length); set('gat-cerradas',cer.length);
+  set('gat-winrate',cer.length?(gan/cer.length*100).toFixed(0)+'%':'—'); set('gat-prom',gatPct(prom)); set('gat-err',gatErrores);
+  set('gat-estado',gatRunning?'escaneando…':'revisa en cada cierre de vela de 15m');
+  ['abiertas','cerradas'].forEach(v=>{ const b=document.getElementById('gat-tab-'+v); b.className='mega-tab'+(v===gatVista?' active-entrada':''); });
+  const filas=gatLog.filter(r=>gatVista==='abiertas'?r.salida==null:r.salida!=null);
+  if(!filas.length){ list.innerHTML='<div class="mega-empty">'+(gatVista==='abiertas'?'Sin señales abiertas todavía':'Sin señales cerradas todavía')+'</div>'; return; }
+  const col=n=>n>=0?'var(--green)':'var(--red)';
+  list.innerHTML='<div style="overflow-x:auto"><table class="mega-hist-table" style="color:#d7dcff"><thead><tr><th>HORA</th><th>TOKEN</th><th>PUESTO</th><th>24H AL ENTRAR</th><th>ENTRADA</th><th>'+(gatVista==='abiertas'?'STOP (distancia)':'SALIDA')+'</th><th>MÁXIMO</th><th>NETO</th><th>VOL 15m</th><th>FUNDING</th><th>STOCH 4h</th><th>VOL 4h</th><th>ADX 4h</th><th>WHALE</th></tr></thead><tbody>'+
+    filas.slice(0,300).map(r=>`<tr><td>${gatHora(r.visto)}</td><td style="color:#fff;font-weight:700">${r.symbol}</td><td>${r.puesto}${r.via==='salto'?' ⚡':''}</td><td>${gatPct(r.cambio24)}</td><td>${fmtP(r.precio)}</td><td>${r.salida==null?fmtP(r.stop)+' ('+((r.stop/r.actual-1)*100).toFixed(1)+'%)':fmtP(r.salida)}</td><td style="color:${col(r.max-r.precio)}">${gatPct((r.max/r.precio-1)*100)}</td><td style="color:${col(r.neto)};font-weight:700">${gatPct(r.neto)}</td><td>${r.volX.toFixed(1)}x</td><td>${r.funding==null?'—':r.funding.toFixed(4)+'%'}</td><td>${r.stochK4h==null?'—':Math.round(r.stochK4h)}</td><td>${r.vol4h==null?'—':r.vol4h.toFixed(1)+'x'}</td><td>${r.adx4h==null?'—':Math.round(r.adx4h)}</td><td>${r.whale==null?'—':r.whale?'🐋':'no'}</td></tr>`).join('')+'</tbody></table></div>';
+}
+function gatExportar(){
+  if(!gatLog.length){ showToast('Todavía no hay señales'); return; }
+  const cols=['symbol','visto','via','puesto','cambio24','precio','precioScript','stopInicial','volX','sobreEma','funding','stochK4h','vol4h','adx4h','whale','max','salida','tSalida','neto'];
+  const fila=r=>cols.map(c=>{ let v=r[c]; if((c==='visto'||c==='tSalida')&&v) v=new Date(v).toISOString(); return v??''; }).join(',');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([cols.join(',')+'\n'+gatLog.map(fila).join('\n')],{type:'text/csv'}));
+  a.download='gatillos_'+new Date().toISOString().slice(0,10)+'.csv'; a.click();
+}
+function gatBorrar(){ if(!confirm('¿Borrar todas las señales anotadas? Exportá antes si las querés guardar.')) return; gatLog=[]; gatGuardar(); gatRender(); }
+
 // ══════════════════════════════════════════════════
 // GATILLO SHORT + REGISTRO AUTOMÁTICO (top 1/3) — v4.1
 // El registro guarda un snapshot cuando un token llega al top 1 / top 3 y cuando se dispara el gatillo,
@@ -2886,7 +2644,7 @@ function flashSc(color){
   el.style.background=color==='green'?'rgba(0,255,136,.07)':color==='magenta'?'rgba(255,0,204,.1)':'rgba(255,51,85,.07)';
   el.classList.add('show'); setTimeout(()=>el.classList.remove('show'),300);
 }
-const alBadgeMap={wlong:['al-wlong','W▲ LONG'],wshort:['al-wshort','W▼ SHORT'],agotado:['al-agotado','⚠ AGOTADO'],absorcion:['al-absorcion','🔄 ABSORCIÓN CVD'],climax:['al-climax','💀 CLIMAX SHORT TRAP'],mecanico:['al-mecanico','⚡ OI MECÁNICO'],'nivel-n2':['al-n2','⚡ SUBIÓ A N2'],'nivel-n3':['al-n3','🔥 SUBIÓ A N3'],'mega-entrada':['al-mega','🚀 MEGA ENTRADA'],gatillo:['al-n3','🎯 GATILLO SHORT']};
+const alBadgeMap={wlong:['al-wlong','W▲ LONG'],wshort:['al-wshort','W▼ SHORT'],agotado:['al-agotado','⚠ AGOTADO'],absorcion:['al-absorcion','🔄 ABSORCIÓN CVD'],climax:['al-climax','💀 CLIMAX SHORT TRAP'],mecanico:['al-mecanico','⚡ OI MECÁNICO'],'nivel-n2':['al-n2','⚡ SUBIÓ A N2'],'nivel-n3':['al-n3','🔥 SUBIÓ A N3'],'mega-entrada':['al-mega','🎯 GATILLO LONG'],gatillo:['al-n3','🎯 GATILLO SHORT']};
 function addAlert(type,sym,detail,price){
   const ts=new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
   alertHist.unshift({type,sym,detail,price,ts,id:Date.now()});
@@ -2954,7 +2712,7 @@ initTags();
 connectLiqWS();
 if('Notification'in window&&Notification.permission==='default') Notification.requestPermission();
 setTimeout(()=>{ runScan(); setRefresh(); },400);
-preloadMegaFromJson();
+gatRender();
 if(CFG.AUTO_RACE){ raceInit=true; setTimeout(()=>runRace(),3000); setInterval(()=>runRace(),30000); }
 </script>
 </body>
