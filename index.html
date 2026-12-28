@@ -2085,19 +2085,39 @@ function barColor(ch){ if(ch>=20) return'#00ff88'; if(ch>=10) return'#00cc66'; i
 // Frecuencias medidas en futuros USDT de Binance, 30/6 a 28/9 (velas 15m).
 // Solo vale si hubo un pump >=30% en las últimas 24 h. Es informativo: NO reemplaza el stop.
 let riesgoMap={};
+function divergenciaRSI(kl){
+  // misma regla que se midió: tras el máximo, baja >=3%, vuelve a menos de 3% del máximo y el RSI queda >=10 puntos abajo
+  const k=kl.slice(0,-1), n=k.length, i=n-1;   // solo velas cerradas
+  const H=k.map(x=>+x[2]), L=k.map(x=>+x[3]), C=k.map(x=>+x[4]);
+  const rsi=new Array(n).fill(50); let g=0,l=0;
+  for(let a=1;a<n;a++){
+    const d=C[a]-C[a-1];
+    if(a<=14){ g+=Math.max(d,0)/14; l+=Math.max(-d,0)/14; } else { g=(g*13+Math.max(d,0))/14; l=(l*13+Math.max(-d,0))/14; }
+    rsi[a]=l?100-100/(1+g/l):100;
+  }
+  let h=i; for(let a=Math.max(0,i-95);a<i;a++) if(H[a]>H[h]) h=a;
+  let dip=Infinity, s=-1;
+  for(let a=h+1;a<=i-2;a++){ if(dip<=0.97*H[h]&&H[a]>=0.97*H[h]&&(s<0||H[a]>H[s])) s=a; dip=Math.min(dip,L[a]); }
+  if(s<0) return null;
+  const r3=a=>Math.max(rsi[a-1]??0,rsi[a],rsi[a+1]??0);
+  const r1=r3(h), r2=r3(s);
+  return r2<=r1-10?{precio:H[s],hora:+k[s][0],r1,r2}:null;
+}
 function calcRiesgoMax(kl){
   if(!Array.isArray(kl)||kl.length<96) return null;   // token con menos de 24 h: sin dato
   const v=kl.slice(-96), hi=v.map(k=>+k[2]), lo=v.map(k=>+k[3]);
   const max=Math.max(...hi), h=hi.lastIndexOf(max), precio=+v[95][4];
   if(!(max/Math.min(...lo.slice(0,h+1))>=1.3)) return null;   // no hubo pump de 30%
   const dist=(max-precio)/max*100;
-  const pct=(h===95||dist<3)?null:dist<6?68:dist<=10?45:12;
-  return{max,dist,pct};
+  const div=divergenciaRSI(kl);
+  // con divergencia las frecuencias medidas fueron 61% (3-6%) y 41% (6-10%); más lejos no cambia
+  const pct=(h===95||dist<3)?null:dist<6?(div?61:68):dist<=10?(div?41:45):12;
+  return{max,dist,pct,div};
 }
 async function fetchRiesgos(data){
   const mias=new Set(tokenList);
   const lista=data.filter((t,i)=>i<30||(mias.has(t.symbol)&&t.change24>0));
-  const res=await mapWithConcurrency(lista,6,async t=>calcRiesgoMax(await fwr('https://fapi.binance.com/fapi/v1/klines?symbol='+t.symbol+'USDT&interval=15m&limit=96',1)));
+  const res=await mapWithConcurrency(lista,6,async t=>calcRiesgoMax(await fwr('https://fapi.binance.com/fapi/v1/klines?symbol='+t.symbol+'USDT&interval=15m&limit=200',1)));
   const m={}; lista.forEach((t,i)=>{ if(res[i]) m[t.symbol]=res[i]; });
   riesgoMap=m;
 }
@@ -2106,7 +2126,9 @@ function riesgoHTML(sym){
   const color=r.pct===null||r.pct>=60?'var(--red)':r.pct>=40?'var(--yellow)':'var(--cyan)';
     const grande=r.pct===null?'MUY CERCA DEL MÁX':'ROMPE MÁX: '+r.pct+'%';
   const chico=(r.pct===null?'sin dato':'en 12 h')+' · a '+r.dist.toFixed(1)+'% de '+fmtP(r.max);
-  return `<br><span title="Frecuencia histórica de superar el máximo de 24h en las 12h siguientes. No es garantía: el stop va siempre." style="display:inline-block;margin-top:4px;padding:4px 10px;border:2px solid ${color};color:${color};font-family:'Barlow Condensed',sans-serif;text-align:right;line-height:1.2"><span style="display:block;font-size:22px;font-weight:700;white-space:nowrap">${grande}</span><span style="display:block;font-size:13px;color:var(--text2);white-space:nowrap">${chico}</span></span>`;
+  const d=r.div;
+  const marca=d?`<span style="display:block;font-size:14px;font-weight:700;color:var(--magenta);white-space:nowrap">DIVERGENCIA en ${fmtP(d.precio)}</span><span style="display:block;font-size:11px;color:var(--text2);white-space:nowrap">${new Date(d.hora).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',hour12:false})} · RSI ${Math.round(d.r1)}→${Math.round(d.r2)} · referencia</span>`:'';
+  return `<br><span title="Frecuencia histórica de superar el máximo de 24h en las 12h siguientes. No es garantía: el stop va siempre." style="display:inline-block;margin-top:4px;padding:4px 10px;border:2px solid ${color};color:${color};font-family:'Barlow Condensed',sans-serif;text-align:right;line-height:1.2"><span style="display:block;font-size:22px;font-weight:700;white-space:nowrap">${grande}</span><span style="display:block;font-size:13px;color:var(--text2);white-space:nowrap">${chico}</span>${marca}</span>`;
 }
 function renderRace(data,extraMap){
   if(extraMap) raceExtraMap=extraMap;
