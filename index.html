@@ -178,6 +178,8 @@ td.r{text-align:right;}
 .spike-loading{font-size:10px;color:var(--spike);letter-spacing:2px;display:flex;align-items:center;gap:8px;}
 .spike-note{margin-top:8px;font-family:"Barlow Condensed",sans-serif;font-size:9px;color:var(--text3);letter-spacing:.5px;line-height:1.5;}
 /* ═══════════ ESTRATEGIA SHORT TOP 1 ═══════════ */
+/* oculto a pedido: dibujo y estrategia Short Top 1. Para volver a verlos, borrar la linea siguiente */
+.celu-widget [id^="rad-"], .celu-widget [id^="est-"]{display:none !important;}
 .est-card{background:#050508;border:1px solid var(--border2);border-left:3px solid var(--cyan);padding:10px 12px;width:100%;margin-top:8px;text-align:left;}
 .est-title{font-family:"Barlow Condensed",sans-serif;font-weight:900;font-size:12px;letter-spacing:2px;color:var(--cyan);margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;gap:8px;}
 .est-row{display:flex;justify-content:space-between;gap:8px;font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border);}
@@ -405,6 +407,23 @@ td.r{text-align:right;}
 @keyframes radHalo{50%{box-shadow:0 0 6px rgba(255,0,204,.2);}}
 @media (prefers-reduced-motion:reduce){.rad-lv3 .rad-svg{animation:none;}}
 .rad-det>summary{cursor:pointer;padding:8px 16px;color:var(--text2);font:700 11px "Barlow Condensed",sans-serif;letter-spacing:2px;border-top:1px solid var(--border);}
+/* ═══ MI TRADE ═══ */
+.tab.active-mi{color:var(--green);border-bottom:2px solid var(--green);}
+#panel-mi{padding:14px;max-width:520px;margin:0 auto;font-family:"Barlow Condensed",sans-serif;}
+.mt-form{display:flex;flex-wrap:wrap;gap:8px;}
+.mt-form input,.mt-form select,.mt-form button,.mt-acc button{flex:1 1 140px;background:var(--bg3);border:1px solid var(--border2);color:var(--text);padding:12px;font-size:16px;font-family:inherit;}
+.mt-acc{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;}
+.mt-card{border:3px solid var(--border2);padding:14px;margin-top:10px;font-size:17px;}
+.mt-card.mt-r{border-color:var(--red);} .mt-card.mt-a{border-color:var(--yellow);} .mt-card.mt-v{border-color:var(--green);}
+.mt-top{text-align:center;color:var(--text2);letter-spacing:1px;}
+.mt-pnl{text-align:center;font-size:52px;font-weight:900;line-height:1.1;}
+.mt-sem{text-align:center;font-size:30px;font-weight:900;letter-spacing:2px;margin:8px 0 12px;}
+.mt-row{display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--border);font-size:19px;line-height:1.2;}
+.mt-card small{display:block;font-size:13px;color:var(--text2);}
+.mt-stop{border-top:2px solid var(--border2);padding-top:10px;margin-top:6px;font-size:20px;text-align:center;}
+.mt-hora{text-align:center;margin-top:8px;}
+.tabs{overflow-x:auto;} .tabs .tab{white-space:nowrap;flex-shrink:0;}
+.mt-reg{border-bottom:1px solid var(--border);padding:6px 0;font-size:14px;color:var(--text2);}
 </style>
 </head>
 <body>
@@ -440,6 +459,7 @@ td.r{text-align:right;}
   <div class="tab" id="tab-race" onclick="switchTab('race')">🏁 CARRERA</div>
   <div class="tab" id="tab-mega" onclick="switchTab('mega')">🎯 GATILLOS LONG</div>
   <div class="tab" id="tab-diario" onclick="switchTab('diario')">📓 DIARIO PUMPS</div>
+  <div class="tab" id="tab-mi" onclick="switchTab('mi')">🚦 MI TRADE</div>
 </div>
 <!-- ══════════ SCANNER ══════════ -->
 <div id="panel-scanner">
@@ -620,6 +640,20 @@ td.r{text-align:right;}
     <div class="patron-box" id="patron-diario" style="display:none"><div class="patron-title">⚡ PATRÓN DETECTADO</div><div id="patron-diario-text"></div></div>
   </div>
 </div>
+<div id="panel-mi" style="display:none">
+  <div class="mt-form" id="mt-form">
+    <input id="mt-sym" placeholder="Moneda (MAGMA)">
+    <select id="mt-side"><option value="short">SHORT</option><option value="long">LONG</option></select>
+    <input id="mt-entry" inputmode="decimal" placeholder="Precio de entrada">
+    <input id="mt-lev" inputmode="decimal" placeholder="Apalancamiento (5)">
+    <input id="mt-stop" inputmode="decimal" placeholder="Tu stop (opcional)">
+    <button onclick="MT.seguir()">▶ SEGUIR</button>
+  </div>
+  <div id="mt-out"></div>
+  <div class="mt-acc" id="mt-acc" style="display:none"><button onclick="MT.cerrar()">✔ CERRÉ</button><button onclick="MT.quitar()">✖ QUITAR</button></div>
+  <div style="margin-top:22px;display:flex;justify-content:space-between;align-items:center"><b>REGISTRO</b><button class="btn-sm" onclick="MT.csv()">⬇ CSV</button></div>
+  <div id="mt-log"></div>
+</div>
 <script>
 'use strict';
 // ══════════════════════════════════════════════════
@@ -695,7 +729,7 @@ const hmCache={}, raCache={}, spikeCache={}, tokenDataCache={};
 // TABS
 // ══════════════════════════════════════════════════
 function switchTab(tab){
-  ['scanner','race','mega','diario'].forEach(t=>{
+  ['scanner','race','mega','diario','mi'].forEach(t=>{
     const p=document.getElementById('panel-'+t);
     if(p) p.style.display = t===tab ? 'block':'none';
     const el=document.getElementById('tab-'+t);
@@ -861,7 +895,7 @@ function detectAbsorcion(klines){
   return{absorcion:prSube&&cvdCae,pct,count};
 }
 async function fetchOIHist(symbol){
-  try{ const r=await fetch('https://fapi.binance.com/futures/data/openInterestHist?symbol='+symbol+'USDT&period=5m&limit=12'); if(!r.ok) return null; return await r.json(); }
+  try{ const r=await fetch('https://fapi.binance.com/futures/data/openInterestHist?symbol='+symbol+'USDT&period=5m&limit=13'); if(!r.ok) return null; return await r.json(); }
   catch(e){ return null; }
 }
 function detectMecanico(oiHist,pChange){
@@ -919,9 +953,9 @@ async function fetchWhaleData(symbol){
     const adxN=cADX(kl,14);
     const hh24=Math.max(...kl.slice(-6).map(k=>parseFloat(k[2])));
     const retroceso=hh24>0?Math.max(0,(hh24-price)/hh24*100):0;
-    let vwap=price,adx=20;
-    try{ const k1=await fwr('https://fapi.binance.com/fapi/v1/klines?symbol='+pair+'&interval=1h&limit=50'); if(Array.isArray(k1)&&k1.length>0){ vwap=cVWAP(k1); adx=cADX(k1,14); } }catch(e){}
-    return{ok:true,whale,wBR,wSR,cvd:cvd20,cvdDir,cvdPct,vRatio,stochK:st.k,stochKP:st.kP||st.k,stochD:st.d,vwap,adx,price,absorcion:absData.absorcion,absorcionPct:absData.pct,absorcionCnt:absData.count,sqzPositivo:sqz.positivo,sqzSubiendo:sqz.subiendo,sqzVirando:sqz.virando,adxN,hh24,retroceso};
+    let vwap=price,adx=20,vol1x=0;
+    try{ const k1=await fwr('https://fapi.binance.com/fapi/v1/klines?symbol='+pair+'&interval=1h&limit=50'); if(Array.isArray(k1)&&k1.length>0){ vwap=cVWAP(k1); adx=cADX(k1,14); if(k1.length>=22){ const v=k1.slice(-22,-1).map(k=>+k[5]); const p=v.slice(0,20).reduce((a,b)=>a+b,0)/20; vol1x=p?v[20]/p:0; } } }catch(e){}
+    return{ok:true,vol1x,whale,wBR,wSR,cvd:cvd20,cvdDir,cvdPct,vRatio,stochK:st.k,stochKP:st.kP||st.k,stochD:st.d,vwap,adx,price,absorcion:absData.absorcion,absorcionPct:absData.pct,absorcionCnt:absData.count,sqzPositivo:sqz.positivo,sqzSubiendo:sqz.subiendo,sqzVirando:sqz.virando,adxN,hh24,retroceso};
   }catch(e){ return defW(); }
 }
 // ══════════════════════════════════════════════════
@@ -940,7 +974,7 @@ function getLiqStats(symbol){
 function connectLiqWS(){
   if(liqWS&&liqWS.readyState===WebSocket.OPEN) return;
   try{
-    liqWS=new WebSocket('wss://fstream.binance.com/ws/!forceOrder@arr');
+    liqWS=new WebSocket('wss://fstream.binance.com/market/ws/!forceOrder@arr');
     liqWSStatus='connecting'; updateLiqWSInd();
     liqWS.onopen=()=>{ liqWSStatus='connected'; liqWSRetries=0; updateLiqWSInd(); };
     liqWS.onmessage=(ev)=>{
@@ -1004,7 +1038,9 @@ async function getTokenData(symbol){
       absorcion:w.absorcion,absorcionPct:w.absorcionPct,absorcionCnt:w.absorcionCnt||0,
       sqzPositivo:w.sqzPositivo,sqzSubiendo:w.sqzSubiendo,sqzVirando:w.sqzVirando,
       mecanico:mec.mecanico,oiCaida:mec.oiCaida,
-      climax:lv.climax,shortLiqs:lv.sL,longLiqs:lv.lL
+      oiChg:oiHv&&oiHv.length>=13&&+oiHv[0].sumOpenInterest?(oiHv[12].sumOpenInterest/oiHv[0].sumOpenInterest-1)*100:null,vol1x:w.vol1x,
+      climax:lv.climax,shortLiqs:lv.sL,longLiqs:lv.lL,
+      spot:typeof MT!=='undefined'?await MT.spot(symbol):null
     };
     tokenDataCache[symbol]=result;
     return result;
@@ -1377,7 +1413,7 @@ function renderHMHTML(sym, data) {
 
   const walls = `<div class="heatmap-walls"><div class="heatmap-wall wall-short"><span class="heatmap-wall-label" style="color:var(--red)">Pared SHORT</span><span class="heatmap-wall-price" style="color:var(--red)">${ws ? fmtP(ws.price) : '—'}</span><span class="heatmap-wall-vol" style="color:#ff6688">Vol: ${ws ? fmtBig(ws.vol) : '—'}</span></div><div class="heatmap-wall wall-long"><span class="heatmap-wall-label" style="color:var(--green)">Soporte LONG</span><span class="heatmap-wall-price" style="color:var(--green)">${wl ? fmtP(wl.price) : '—'}</span><span class="heatmap-wall-vol" style="color:#00ff88">Vol: ${wl ? fmtBig(wl.vol) : '—'}</span></div></div>`;
 
-  return header + balance + chart + legend + walls;
+  return header + balance + walls + `<details class="rad-det"${lsGet('liqscan_hm_det')?' open':''} ontoggle="lsSet('liqscan_hm_det',this.open)"><summary>VER MAPA COMPLETO</summary>` + chart + legend + `</details>`;
 }
 async function toggleHeatmap(sym){
   const cId='hm-c-'+sym, btnId='hm-btn-'+sym;
@@ -1958,17 +1994,27 @@ function renderRow(d,idx){
     <td class="r"><div style="font-size:13px">${fmtP(d.price)}</div></td>
     <td class="r ${d.change24>=0?'change-pos':'change-neg'}">${d.change24>=0?'+':''}${d.change24.toFixed(2)}%</td>
     <td class="r ${fc}">${fs}</td>
-    <td class="r" style="color:var(--cyan);font-size:11px">${fmtBig(d.openInterest)}</td>
+    <td class="r" style="color:var(--cyan);font-size:11px">${fmtBig(d.openInterest)}${oiTag(d)}</td>
     <td>${wH}</td>
-    <td><span style="color:${cC};font-family:'Barlow Condensed',sans-serif;font-size:12px;font-weight:700">${cA} ${fmtBig(Math.abs(d.cvd))}</span></td>
+    <td><span style="color:${cC};font-family:'Barlow Condensed',sans-serif;font-size:12px;font-weight:700">${cA} ${d.cvd>0?'+':d.cvd<0?'−':''}${fmtBig(Math.abs(d.cvd))}</span>${spotTag(d)}</td>
     <td><span style="color:${vC};font-family:'Barlow Condensed',sans-serif;font-size:12px;font-weight:700">${(d.vRatio||1).toFixed(2)}x</span></td>
     <td><span style="color:${skC};font-family:'Barlow Condensed',sans-serif;font-size:13px;font-weight:700">${sk}</span></td>
     <td>${vwH}</td>
-    <td><span style="color:${adC};font-family:'Barlow Condensed',sans-serif;font-size:12px;font-weight:700">${Math.round(d.adx||20)}</span></td>
+    <td><span style="color:${adC};font-family:'Barlow Condensed',sans-serif;font-size:12px;font-weight:700">1H ${Math.round(d.adx||20)}<br>4H ${d.adxN?Math.round(d.adxN):'—'}</span></td>
     <td><span style="color:${slC};font-family:'Barlow Condensed',sans-serif;font-size:12px;font-weight:700">L:${sL}</span><span style="color:var(--text3)"> / </span><span style="color:${ssC};font-family:'Barlow Condensed',sans-serif;font-size:12px;font-weight:700">S:${sS}</span></td>
     <td>${sigH}${nvSub}${sub}</td>
   </tr>
   <tr class="heatmap-row"><td colspan="13"><div class="heatmap-container" id="hm-c-${d.symbol}"></div></td></tr>`;
+}
+function oiTag(d){
+  if(d.oiChg==null) return '';
+  const a=Math.abs(d.oiChg), v=d.vol1x||0, n=a>=10&&v>=3?3:a>=5&&v>=1.5?2:a>=2?1:0;
+  return '<br><span style="color:var(--'+(d.oiChg>=0?'green':'red')+');font-weight:700">'+(d.oiChg>=0?'▲ +':'▼ ')+d.oiChg.toFixed(1)+'%'+(n?' · OI N'+n:'')+'</span>';
+}
+function spotTag(d){
+  const s=d.spot; if(!s) return '';
+  const t=s.estado==='sin'?'sin spot':s.estado!=='ok'?'spot ?':'spot '+(s.dir>0?'▲':s.dir<0?'▼':'—');
+  return '<br><span style="font-size:11px;color:var(--'+(s.estado==='ok'&&s.dir>0?'green':s.estado==='ok'&&s.dir<0?'red':'text2')+')">'+t+'</span>';
 }
 async function runScan(){
   if(scanning) return;
@@ -2748,6 +2794,230 @@ if('Notification'in window&&Notification.permission==='default') Notification.re
 setTimeout(()=>{ runScan(); setRefresh(); },400);
 gatRender();
 if(CFG.AUTO_RACE){ raceInit=true; setTimeout(()=>runRace(),3000); setInterval(()=>runRace(),30000); }
+</script>
+<script>
+// ══════════════════════════════════════════════════
+// MI TRADE — semáforo para seguir una operación abierta. Solo informa: no abre, cierra ni mueve nada.
+// ══════════════════════════════════════════════════
+const MT=(function(){
+  const KT='liqscan_mitrade', KL='liqscan_mitrade_log';
+  let trade=lsGet(KT,null), log=lsGet(KL,[]), timer=null, busy=false;
+  const $=id=>document.getElementById(id);
+  const F='https://fapi.binance.com/';
+  const json=async u=>{ const r=await fetch(u,{cache:'no-store'}); if(!r.ok){ const e=new Error('HTTP '+r.status); e.status=r.status; throw e; } return r.json(); };
+  const closed=kl=>kl.filter(k=>+k[6]<Date.now());
+  const ema=(a,n)=>{ let e=a.slice(0,n).reduce((x,y)=>x+y,0)/n; for(let i=n;i<a.length;i++) e+=(a[i]-e)*2/(n+1); return e; };
+  // presión de compra/venta de las últimas 8 velas de 15m (2 h): delta / volumen
+  function cvdDir(kl){
+    const u=closed(kl).slice(-8); let d=0,v=0;
+    for(const k of u){ d+=2*(+k[9])-(+k[5]); v+=+k[5]; }
+    if(!v) return null;
+    return d/v>0.03?1:d/v<-0.03?-1:0;
+  }
+  async function spot(sym){
+    const s=sym.replace(/^1000+/,'')+'USDT';
+    try{
+      const kl=await json('https://data-api.binance.vision/api/v3/klines?symbol='+s+'&interval=15m&limit=20');
+      if(!kl.length||Date.now()-kl[kl.length-1][0]>3600000) return {estado:'sin'};
+      return {estado:'ok',dir:cvdDir(kl)};
+    }catch(e){ return {estado:e.status===400?'sin':'error'}; }
+  }
+  async function leer(t){
+    const pair=t.sym+'USDT';
+    const [kl,oih,sp,oi,k1,k4,hm]=await Promise.all([
+      json(F+'fapi/v1/klines?symbol='+pair+'&interval=15m&limit=200'),
+      json(F+'futures/data/openInterestHist?symbol='+pair+'&period=15m&limit=5').catch(()=>null),
+      spot(t.sym),
+      json(F+'fapi/v1/openInterest?symbol='+pair).catch(()=>null),
+      json(F+'fapi/v1/klines?symbol='+pair+'&interval=1h&limit=50').catch(()=>null),
+      json(F+'fapi/v1/klines?symbol='+pair+'&interval=4h&limit=55').catch(()=>null),
+      fetchHM(t.sym).catch(()=>null)
+    ]);
+    const c=closed(kl); if(c.length<60) throw new Error('pocas velas');
+    const price=+kl[kl.length-1][4], last=c[c.length-1];
+    const e50=ema(c.map(k=>+k[4]),50);
+    const prom=c.slice(-21,-1).reduce((a,k)=>a+(+k[5]),0)/20;
+    const volX=prom?+last[5]/prom:0, compra=+last[5]?+last[9]/+last[5]:0.5;
+    const vol1=c.slice(-4).reduce((a,k)=>a+(+k[5]),0), vol1p=c.slice(-84,-4).reduce((a,k)=>a+(+k[5]),0)/20;
+    let oiChg=null;
+    if(oih&&oih.length>=5){ const a=+oih[0].sumOpenInterest, b=+oih[oih.length-1].sumOpenInterest; if(a) oiChg=(b/a-1)*100; }
+    const pChg=(price/+c[c.length-4][1]-1)*100;
+    const buf=(typeof liqBuffer!=='undefined'&&liqBuffer[t.sym])||[];
+    const desde=Date.now()-900000; let lL=0,lS=0;
+    for(const x of buf){ if(x.time<desde) continue; if(x.side==='long') lL+=x.usdValue; else lS+=x.usdValue; }
+    const umbral=Math.max(20000,(oi?+oi.openInterest*price:0)*0.0005);
+    const lv=hm&&hm.levels||[], mxv=Math.max(0,...lv.map(l=>l.vol)), niv=lv.filter(l=>mxv>0&&l.vol>=0.5*mxv);
+    const arriba=niv.filter(l=>l.price>price).sort((a,b)=>a.price-b.price)[0], abajo=niv.filter(l=>l.price<price).sort((a,b)=>b.price-a.price)[0];
+    return {adx1:k1?cADX(k1,14):null,adx4:k4?cADX(k4,14):null,arriba:arriba&&arriba.price,abajo:abajo&&abajo.price,price,last,c,kl,e50,volX,compra,vol1x:vol1p?vol1/vol1p:0,oiChg,pChg,spot:sp,fut:cvdDir(kl),lL,lS,umbral};
+  }
+  function analizar(t,m){
+    const s=t.side==='short'?1:-1;               // s=1 short, -1 long
+    const S=[]; const add=(n,txt,sub)=>S.push({n,txt,sub});   // n: 'r' rojo · 'a' amarillo · 'v' a favor · 'g' neutro
+    const dist=(m.price/m.e50-1)*100, cierreMal=(+m.last[4]-m.e50)*s>0, cerca=Math.abs(dist)<=1.2;
+    const lado=s>0?'abajo':'arriba';
+    if(cierreMal) add('r','Cerró vela del otro lado de la media 50','Media '+fmtP(m.e50));
+    else if(cerca) add('a','Tocando la media 50','Media '+fmtP(m.e50)+' · mirá el cierre de la vela');
+    else add('v','Precio '+lado+' de la media 50','Media '+fmtP(m.e50)+' · a '+Math.abs(dist).toFixed(1)+'%');
+
+    const favorLiq=s>0?m.lL:m.lS, contraLiq=s>0?m.lS:m.lL;
+    const nomF=s>0?'longs':'shorts', nomC=s>0?'shorts':'longs';
+    if(favorLiq>=m.umbral) add('r','Liquidaron '+nomF+' → pensá en cobrar','$'+fmtBig(favorLiq)+' en 15 min');
+    if(contraLiq>=m.umbral) add('a','Están liquidando '+nomC+': barrido en tu contra','$'+fmtBig(contraLiq)+' en 15 min');
+
+    if(m.oiChg==null) add('a','Sin dato de OI');
+    else{
+      const a=Math.abs(m.oiChg), niv=a>=10&&m.vol1x>=3?3:a>=5&&m.vol1x>=1.5?2:a>=2?1:0;
+      const sub='OI '+(m.oiChg>=0?'+':'')+m.oiChg.toFixed(1)+'% · precio '+(m.pChg>=0?'+':'')+m.pChg.toFixed(1)+'% (1 h)'+(niv?' · OI N'+niv:'');
+      if(!niv) add('g','OI quieto',sub);
+      else{
+        const sube=m.pChg>0, entra=m.oiChg>0;
+        const contra=(sube?1:-1)*s>0;               // el precio va en tu contra
+        const quien=entra?(sube?'Entran longs':'Entran shorts'):(sube?'Salen shorts':'Salen longs');
+        if(entra&&contra) add(niv>=2?'r':'a',quien+' en tu contra',sub);
+        else if(entra) add('v',quien+': el movimiento tiene fuerza',sub);
+        else if(contra) add('g',quien+': movimiento flojo',sub);
+        else add('a',quien+': puede agotarse',sub);
+      }
+    }
+
+    const sp=m.spot.estado==='ok'?m.spot.dir:null;
+    if(sp===null){
+      const txt=m.spot.estado==='sin'?'Sin spot en Binance':'No pude leer el spot';
+      add(m.fut!=null&&m.fut*s>0?'a':'g',txt,'CVD futuros '+(m.fut>0?'subiendo':m.fut<0?'bajando':'quieto'));
+    }else{
+      const sub='Spot '+(sp>0?'▲':sp<0?'▼':'—')+' · futuros '+(m.fut>0?'▲':m.fut<0?'▼':'—')+' (2 h)';
+      if(sp*s>0) add('a','CVD spot en tu contra',sub);
+      else if(sp*s<0) add('v',(m.fut*s>0?'Futuros empuja sin spot: movimiento frágil':'CVD spot a tu favor'),sub);
+      else add('g','CVD spot quieto → mirá el OI',sub);
+    }
+
+    if(m.volX>=3){
+      const dir=m.compra>0.55?1:m.compra<0.45?-1:0;
+      const sub='Vela 15m: '+m.volX.toFixed(1)+'x el promedio';
+      if(dir===0) add('a','🐋 Volumen grande, sin lado claro',sub);
+      else if(dir*s>0) add(cerca?'r':'a',cerca?'Va contra la media con volumen: puede romperla':'🐋 Volumen grande '+(dir>0?'comprando':'vendiendo'),sub);
+      else add('v','🐋 Volumen grande a tu favor',sub);
+    }
+    if(cerca&&favorLiq>=m.umbral&&sp!==null&&sp*s>=0) add('r','Tu regla: cerrar al menos la mitad','Nivel + liquidaciones + CVD spot frenado');
+
+    if(typeof liqWSStatus!=='undefined'&&liqWSStatus!=='connected') add('a','Sin liquidaciones en vivo','No cuentes con ese aviso ahora');
+    const pared=s>0?m.arriba:m.abajo, objetivo=s>0?m.abajo:m.arriba;
+    if(pared&&Math.abs(pared/m.price-1)<=0.015) add('a','Pared de liquidez cerca, en tu contra','Puede ir a buscarla: '+fmtP(pared));
+    if(objetivo&&Math.abs(objetivo/m.price-1)<=0.015) add('a','Llegando a una zona de liquidez: puede rebotar',fmtP(objetivo));
+    if(m.adx4!=null&&m.adx1!=null){
+      const f=x=>x>=50?'muy fuerte':x>=30?'fuerte':'sin mucha fuerza';
+      add('g','Movimiento '+f(m.adx4)+' en 4H, '+f(m.adx1)+' en 1H','ADX 4H '+Math.round(m.adx4)+' · 1H '+Math.round(m.adx1));
+    }
+
+    // Stop sugerido: del otro lado de la media (o del último extremo). Solo se acerca, nunca se aleja.
+    const ult=m.c.slice(-8);
+    const cand=(m.e50-m.price)*s>0 ? m.e50*(1+0.01*s)
+      : (s>0?Math.max(...ult.map(k=>+k[2]))*1.002:Math.min(...ult.map(k=>+k[3]))*0.998);
+    const prev=t.stopSug||t.stop||null;
+    const stop=prev?(s>0?Math.min(prev,cand):Math.max(prev,cand)):cand;
+    const dStop=(stop-m.price)*s/m.price*100;
+    if(dStop<=0) add('r','El precio ya pasó el stop sugerido','Revisá tu orden en el exchange');
+    else if(dStop<=1) add('r','Muy cerca del stop','A '+dStop.toFixed(1)+'%');
+
+    const color=S.some(x=>x.n==='r')?'r':S.some(x=>x.n==='a')?'a':'v';
+    const orden={r:0,a:1,v:2,g:3}; S.sort((a,b)=>orden[a.n]-orden[b.n]);
+    const mov=(t.entry-m.price)*s/t.entry*100;
+    return {S,color,stop,mov,margen:mov*t.lev};
+  }
+  const pct=x=>(x>=0?'+':'')+x.toFixed(1)+'%';
+  const ico={r:'🔴',a:'🟡',v:'🟢',g:'⚪'};
+  let ult=null;
+  function pintar(m,r){
+    const t=trade, asegura=(t.entry-r.stop)*(t.side==='short'?1:-1)/t.entry*100*t.lev;
+    const cab={r:'🔴 MIRÁ YA',a:'🟡 OJO',v:'🟢 TRANQUILO'}[r.color];
+    $('mt-out').innerHTML='<div class="mt-card mt-'+r.color+'">'
+      +'<div class="mt-top"><b>'+t.sym+' · '+t.side.toUpperCase()+'</b> desde '+fmtP(t.entry)+'</div>'
+      +'<div class="mt-pnl" style="color:var(--'+(r.mov>=0?'green':'red')+')">'+pct(r.margen)+'</div>'
+      +'<div class="mt-top">precio '+fmtP(m.price)+' · '+pct(r.mov)+' sin apalancamiento</div>'
+      +'<div class="mt-sem">'+cab+'</div>'
+      +r.S.map(x=>'<div class="mt-row">'+ico[x.n]+'<div><div>'+x.txt+'</div>'+(x.sub?'<small>'+x.sub+'</small>':'')+'</div></div>').join('')
+      +'<div class="mt-row">📍<div><div>Arriba: '+(m.arriba?fmtP(m.arriba):'—')+' · Abajo: '+(m.abajo?fmtP(m.abajo):'—')+'</div><small>zonas de liquidez estimadas</small></div></div>'
+      +'<div class="mt-stop">Stop sugerido: <b>'+fmtP(r.stop)+'</b><small>si salta: '+pct(asegura)+' sobre el margen (sin comisiones)</small></div>'
+      +'<small class="mt-hora">Actualizado '+new Date().toLocaleTimeString('es-AR')+' · solo informa, no toca tu orden</small></div>';
+  }
+  const foto=(tipo,m,r)=>({id:Date.now(),tipo,sym:trade.sym,side:trade.side,entry:trade.entry,lev:trade.lev,fecha:new Date().toISOString(),
+    precio:m.price,margen:+r.margen.toFixed(1),ema50:+m.e50.toPrecision(6),oiChg:m.oiChg==null?'':+m.oiChg.toFixed(2),volX:+m.volX.toFixed(2),
+    spot:m.spot.estado==='ok'?m.spot.dir:m.spot.estado,futuros:m.fut,liqLongs:Math.round(m.lL),liqShorts:Math.round(m.lS),
+    senales:r.S.map(x=>x.n+':'+x.txt).join(' | '),mejorDespues:''});
+  let audio=null, antes=null, wake=null;
+  function avisar(r){
+    document.title=(r.color==='r'?'🔴 ':r.color==='a'?'🟡 ':'🟢 ')+trade.sym+' · LIQSCAN';
+    if(r.color==='r'&&antes!=='r'){
+      try{ navigator.vibrate&&navigator.vibrate([300,150,300]); }catch(e){}
+      try{ if(audio){ const o=audio.createOscillator(); o.connect(audio.destination); o.frequency.value=880; o.start(); o.stop(audio.currentTime+0.5); } }catch(e){}
+    }
+    antes=r.color;
+  }
+  async function despierta(){ try{ if(trade&&navigator.wakeLock) wake=await navigator.wakeLock.request('screen'); }catch(e){} }
+  function sonido(){ try{ audio=audio||new (window.AudioContext||window.webkitAudioContext)(); audio.resume(); }catch(e){} despierta(); }
+  async function actualizar(){
+    if(!trade||busy) return; busy=true;
+    const t=trade;
+    try{
+      const m=await leer(t); if(trade!==t) return;
+      const r=analizar(t,m); t.stopSug=r.stop; lsSet(KT,t);
+      // foto automática cuando una vela toca la media (como mucho una por hora)
+      if(+m.last[3]<=m.e50&&+m.last[2]>=m.e50&&(!t.toque||m.last[0]-t.toque>=3600000)){ t.toque=m.last[0]; lsSet(KT,t); log.unshift(foto('toque media',m,r)); lsSet(KL,log.slice(0,300)); tabla(); }
+      ult={m,r}; pintar(m,r); avisar(r);
+    }catch(e){
+      const el=$('mt-out'); if(el&&trade===t) el.innerHTML='<div class="mt-card"><div class="mt-sem">⚠ SIN DATOS</div><div>No pude leer '+t.sym+' ('+e.message+'). No te guíes por la lectura anterior. Reintento en 20 segundos.</div></div>';
+      ult=null;
+    }finally{ busy=false; }
+  }
+  // Para cada cierre de hace más de 4 h: hasta dónde llegó el precio a tu favor en esas 4 h.
+  async function revisar(){
+    for(const x of log){
+      const t0=Date.parse(x.fecha); if(x.tipo!=='cierre'||x.mejorDespues!==''||Date.now()-t0<4*3600000) continue;
+      try{
+        const kl=await json(F+'fapi/v1/klines?symbol='+x.sym+'USDT&interval=15m&startTime='+t0+'&limit=16');
+        x.mejorDespues=x.side==='short'?Math.min(...kl.map(k=>+k[3])):Math.max(...kl.map(k=>+k[2])); lsSet(KL,log);
+      }catch(e){}
+    }
+    tabla();
+  }
+  function tabla(){
+    const el=$('mt-log'); if(!el) return;
+    el.innerHTML=log.length?log.slice(0,30).map(x=>'<div class="mt-reg"><b>'+x.sym+'</b> '+x.tipo+' · '+new Date(x.fecha).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})
+      +' · '+fmtP(x.precio)+' · '+pct(x.margen)+(x.mejorDespues!==''?' · después llegó a '+fmtP(x.mejorDespues):'')+'</div>').join(''):'<div class="mt-reg">Sin registros todavía</div>';
+  }
+  function form(){
+    const on=!!trade;
+    $('mt-form').style.display=on?'none':'flex'; $('mt-acc').style.display=on?'flex':'none';
+    if(!on) $('mt-out').innerHTML='';
+  }
+  function seguir(){
+    const sym=$('mt-sym').value.trim().toUpperCase().replace(/USDT(\.P)?$/,''), num=id=>parseFloat($(id).value.replace(',','.'));
+    const entry=num('mt-entry'), lev=num('mt-lev')||1, stop=num('mt-stop')||null, side=$('mt-side').value;
+    if(!/^[A-Z0-9\u4e00-\u9fff]+$/.test(sym)||!(entry>0)){ showToast('Falta la moneda o la entrada'); return; }
+    trade={sym,side,entry,lev,stop}; lsSet(KT,trade); antes=null; sonido(); form();
+    $('mt-out').innerHTML='<div class="mt-card">Leyendo '+sym+'...</div>'; actualizar();
+  }
+  async function cerrar(){
+    if(!trade) return;
+    const v=prompt('¿A qué precio cerraste?', ult?String(ult.m.price):''); if(v===null) return;
+    const p=parseFloat(v.replace(',','.')); if(!(p>0)){ showToast('Precio no válido'); return; }
+    const mg=(trade.entry-p)*(trade.side==='short'?1:-1)/trade.entry*100*trade.lev;
+    const base=ult?foto('cierre',ult.m,ult.r):{id:Date.now(),tipo:'cierre',sym:trade.sym,side:trade.side,entry:trade.entry,lev:trade.lev,fecha:new Date().toISOString(),mejorDespues:''};
+    base.precio=p; base.margen=+mg.toFixed(1);
+    log.unshift(base); lsSet(KL,log.slice(0,300)); trade=null; lsSet(KT,null); form(); tabla();
+  }
+  function quitar(){ if(!confirm('¿Dejar de seguir sin anotar nada?')) return; trade=null; lsSet(KT,null); form(); }
+  function csv(){
+    const c=['fecha','tipo','sym','side','entry','lev','precio','margen','ema50','oiChg','volX','spot','futuros','liqLongs','liqShorts','mejorDespues','senales'];
+    const txt=[c.join(',')].concat(log.map(x=>c.map(k=>'"'+String(x[k]??'').replace(/"/g,'""')+'"').join(','))).join('\n');
+    const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['\ufeff'+txt],{type:'text/csv'})); a.download='mi_trade.csv'; a.click();
+  }
+  form(); tabla(); actualizar(); revisar();
+  timer=setInterval(actualizar,20000); setInterval(revisar,600000);
+  document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ despierta(); actualizar(); } });
+  $('panel-mi').addEventListener('click',sonido);
+  return{seguir,cerrar,quitar,csv,analizar,spot};
+})();
 </script>
 </body>
 </html>
