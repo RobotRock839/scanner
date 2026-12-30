@@ -2860,8 +2860,12 @@ const MT=(function(){
     const S=[]; const add=(n,txt,sub)=>S.push({n,txt,sub});   // n: 'r' rojo · 'a' amarillo · 'v' a favor · 'g' neutro
     const dist=(m.price/m.e50-1)*100, cierreMal=(+m.last[4]-m.e50)*s>0, cerca=Math.abs(dist)<=1.2;
     const lado=s>0?'abajo':'arriba';
-    if(cierreMal) add('r','Cerró vela del otro lado de la media 50','Media '+fmtP(m.e50));
+    // Rojo solo si hubo cruce: el trade estuvo del lado bueno de la media y ahora cerró del otro.
+    // Si entraste del otro lado (short arriba de la media), la media es el objetivo, no la salida.
+    if((t.entry-m.e50)*s<0||(+m.last[4]-m.e50)*s<0) t.favor=true;
+    if(cierreMal&&t.favor) add('r','Cerró vela del otro lado de la media 50','Media '+fmtP(m.e50));
     else if(cerca) add('a','Tocando la media 50','Media '+fmtP(m.e50)+' · mirá el cierre de la vela');
+    else if(cierreMal) add('g','La media 50 está a '+Math.abs(dist).toFixed(1)+'% a tu favor','Media '+fmtP(m.e50)+' · es un objetivo, todavía no la cruzó');
     else add('v','Precio '+lado+' de la media 50','Media '+fmtP(m.e50)+' · a '+Math.abs(dist).toFixed(1)+'%');
 
     const favorLiq=s>0?m.lL:m.lS, contraLiq=s>0?m.lS:m.lL;
@@ -2923,6 +2927,8 @@ const MT=(function(){
     const dStop=(stop-m.price)*s/m.price*100;
     if(dStop<=0) add('r','El precio ya pasó el stop sugerido','Revisá tu orden en el exchange');
     else if(dStop<=1) add('r','Muy cerca del stop','A '+dStop.toFixed(1)+'%');
+    const perdida=(t.entry-stop)*s/t.entry*100*t.lev;
+    if(perdida<=-50) add('a','El stop queda muy lejos','Si salta perdés '+Math.abs(perdida).toFixed(0)+'% del margen');
 
     const color=S.some(x=>x.n==='r')?'r':S.some(x=>x.n==='a')?'a':'v';
     const orden={r:0,a:1,v:2,g:3}; S.sort((a,b)=>orden[a.n]-orden[b.n]);
@@ -2949,17 +2955,16 @@ const MT=(function(){
     precio:m.price,margen:+r.margen.toFixed(1),ema50:+m.e50.toPrecision(6),oiChg:m.oiChg==null?'':+m.oiChg.toFixed(2),volX:+m.volX.toFixed(2),
     spot:m.spot.estado==='ok'?m.spot.dir:m.spot.estado,futuros:m.fut,liqLongs:Math.round(m.lL),liqShorts:Math.round(m.lS),
     senales:r.S.map(x=>x.n+':'+x.txt).join(' | '),mejorDespues:''});
-  let audio=null, antes=null, wake=null;
+  let antes=null, wake=null;
   function avisar(r){
     document.title=(r.color==='r'?'🔴 ':r.color==='a'?'🟡 ':'🟢 ')+trade.sym+' · LIQSCAN';
     if(r.color==='r'&&antes!=='r'){
       try{ navigator.vibrate&&navigator.vibrate([300,150,300]); }catch(e){}
-      try{ if(audio){ const o=audio.createOscillator(); o.connect(audio.destination); o.frequency.value=880; o.start(); o.stop(audio.currentTime+0.5); } }catch(e){}
     }
     antes=r.color;
   }
   async function despierta(){ try{ if(trade&&navigator.wakeLock) wake=await navigator.wakeLock.request('screen'); }catch(e){} }
-  function sonido(){ try{ audio=audio||new (window.AudioContext||window.webkitAudioContext)(); audio.resume(); }catch(e){} despierta(); }
+  function sonido(){ despierta(); } // sin sonido: solo mantiene la pantalla prendida
   async function actualizar(){
     if(!trade||busy) return; busy=true;
     const t=trade;
