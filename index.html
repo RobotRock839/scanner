@@ -409,6 +409,9 @@ td.r{text-align:right;}
 .rad-det>summary{cursor:pointer;padding:8px 16px;color:var(--text2);font:700 11px "Barlow Condensed",sans-serif;letter-spacing:2px;border-top:1px solid var(--border);}
 /* ═══ MI TRADE ═══ */
 .tab.active-mi{color:var(--green);border-bottom:2px solid var(--green);}
+#panel-rd{padding:14px;max-width:900px;margin:0 auto;font:16px "Barlow Condensed",sans-serif;}
+#panel-rd input,#panel-rd button{font:inherit;color:var(--text);background:var(--bg3);border:1px solid var(--border2);padding:8px;margin:6px 8px 6px 0;}
+#rd-out table{width:100%;border-collapse:collapse;margin:10px 0;} #rd-out td,#rd-out th{border-bottom:1px solid var(--border2);padding:5px;text-align:right;} #rd-out td:first-child,#rd-out th:first-child{text-align:left;}
 #panel-mi{padding:14px;max-width:520px;margin:0 auto;font-family:"Barlow Condensed",sans-serif;}
 .mt-form{display:flex;flex-wrap:wrap;gap:8px;}
 .mt-form input,.mt-form select,.mt-form button,.mt-acc button{flex:1 1 140px;background:var(--bg3);border:1px solid var(--border2);color:var(--text);padding:12px;font-size:16px;font-family:inherit;}
@@ -460,6 +463,7 @@ td.r{text-align:right;}
   <div class="tab" id="tab-mega" onclick="switchTab('mega')">🎯 GATILLOS LONG</div>
   <div class="tab" id="tab-diario" onclick="switchTab('diario')">📓 DIARIO PUMPS</div>
   <div class="tab" id="tab-mi" onclick="switchTab('mi')">🚦 MI TRADE</div>
+  <div class="tab" id="tab-rd" onclick="switchTab('rd')">📡 RADAR</div>
 </div>
 <!-- ══════════ SCANNER ══════════ -->
 <div id="panel-scanner">
@@ -640,6 +644,12 @@ td.r{text-align:right;}
     <div class="patron-box" id="patron-diario" style="display:none"><div class="patron-title">⚡ PATRÓN DETECTADO</div><div id="patron-diario-text"></div></div>
   </div>
 </div>
+<div id="panel-rd" style="display:none">
+  <p>Cargá <b>radar.csv</b> y miro qué hizo cada aviso (velas de 15m de Binance, hasta 24 h).</p>
+  <input type="file" id="rd-file" accept=".csv">
+  <button id="rd-csv" style="display:none">⬇ CSV con resultados</button>
+  <div id="rd-out"></div>
+</div>
 <div id="panel-mi" style="display:none">
   <div class="mt-form" id="mt-form">
     <input id="mt-sym" placeholder="Moneda (MAGMA)">
@@ -729,7 +739,7 @@ const hmCache={}, raCache={}, spikeCache={}, tokenDataCache={};
 // TABS
 // ══════════════════════════════════════════════════
 function switchTab(tab){
-  ['scanner','race','mega','diario','mi'].forEach(t=>{
+  ['scanner','race','mega','diario','mi','rd'].forEach(t=>{
     const p=document.getElementById('panel-'+t);
     if(p) p.style.display = t===tab ? 'block':'none';
     const el=document.getElementById('tab-'+t);
@@ -3027,6 +3037,83 @@ const MT=(function(){
   document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ despierta(); actualizar(); } });
   $('panel-mi').addEventListener('click',sonido);
   return{seguir,cerrar,quitar,csv,analizar,spot};
+})();
+</script>
+<script>
+// ── RADAR: qué hizo cada aviso de radar.csv ──
+const RD=(function(){
+  const $=id=>document.getElementById(id), V=900000, COSTO=0.4;
+  let res=[], corrida=0;
+  function parse(txt){
+    const L=txt.replace(/^\uFEFF/,'').trim().split(/\r?\n/), h=L.shift().split(',');
+    return L.map(l=>{ const c=l.split(','), o={}; h.forEach((k,i)=>o[k]=c[i]); return o; })
+      .map(o=>({fecha:o.fecha,ts:Date.parse(o.fecha),sym:o.symbol,tipo:o.tipo,precio:+o.precio,stop:+o.stop,volX:+o.volX,ch:+o.cambio24}))
+      .filter(a=>a.ts&&a.sym&&a.precio>0&&a.stop>0);
+  }
+  // kl: velas desde la que abre justo después del aviso. Si una vela toca stop y objetivo, cuenta el stop.
+  function medir(a,kl,ahora){
+    if(!kl.length) return null;
+    const R=a.precio-a.stop; let max=a.precio,min=a.precio,salto=false,dosR=false;
+    for(const k of kl){
+      const h=+k[2],l=+k[3];
+      if(l<=a.stop){ salto=true; min=Math.min(min,a.stop); break; }
+      max=Math.max(max,h); min=Math.min(min,l);
+      if(R>0&&h>=a.precio+2*R) dosR=true;
+    }
+    const fin=salto?a.stop:+kl[kl.length-1][4], pc=x=>(x/a.precio-1)*100;
+    return {neto:pc(fin)-COSTO,max:pc(max),min:pc(min),salto,dosR,abierto:!salto&&ahora-a.ts<86400000};
+  }
+  async function velas(a){
+    const desde=Math.floor(a.ts/V)*V;
+    const r=await fetch('https://fapi.binance.com/fapi/v1/klines?symbol='+encodeURIComponent(a.sym+'USDT')+'&interval=15m&limit=96&startTime='+desde);
+    if(r.status===429||r.status===418) throw new Error('limite');
+    return r.ok?r.json():[];
+  }
+  const signo=x=>(x>=0?'+':'')+x.toFixed(2)+'%';
+  function fila(n,x){
+    if(!x.length) return '';
+    const prom=x.reduce((t,a)=>t+a.m.neto,0)/x.length, pct=f=>Math.round(x.filter(f).length/x.length*100)+'%';
+    return '<tr><td>'+n+'</td><td>'+x.length+'</td><td style="color:var(--'+(prom>=0?'green':'red')+')">'+signo(prom)+'</td><td>'+pct(a=>a.m.neto>0)+'</td><td>'+pct(a=>a.m.salto)+'</td><td>'+pct(a=>a.m.dosR)+'</td></tr>';
+  }
+  function pintar(total,sinDatos,aviso){
+    const ok=res.filter(a=>a.m), cerr=ok.filter(a=>!a.m.abierto);
+    const cab='<tr><th>Grupo</th><th>Avisos</th><th>Promedio</th><th>Ganan</th><th>Tocó stop</th><th>Llegó a 2R</th></tr>';
+    const g=(t,fs)=>'<tr><th colspan="6">'+t+'</th></tr>'+fs.map(([n,f])=>fila(n,cerr.filter(f))).join('');
+    const top=ok.slice().sort((a,b)=>b.m.max-a.m.max).slice(0,10);
+    $('rd-out').innerHTML='<p>'+(aviso||'')+' Medidos '+ok.length+' de '+total+' · terminados '+cerr.length+' · abiertos '+(ok.length-cerr.length)+(sinDatos?' · sin datos '+sinDatos:'')+'</p>'
+      +(ok.length>cerr.length?'<p style="color:var(--text2)">⚠ Los stops cierran primero: con muchos abiertos, "Terminados" se ve peor de lo que es.</p>':'')
+      +'<table>'+cab+g('Terminados (stop o 24 h), con '+COSTO+'% de costos',[['Todos',()=>true]])
+      +'<tr><th colspan="6">Con los abiertos (al precio de ahora)</th></tr>'+fila('Todos',ok)
+      +g('Tipo',[['PUMP',a=>a.tipo==='PUMP'],['RETEST',a=>a.tipo==='RETEST']])
+      +g('Volumen',[['menos de x2',a=>a.volX<2],['x2 a x4',a=>a.volX>=2&&a.volX<4],['x4 o más',a=>a.volX>=4]])
+      +g('Cambio 24h al avisar',[['negativo',a=>a.ch<0],['0 a 4%',a=>a.ch>=0&&a.ch<4],['4 a 7%',a=>a.ch>=4&&a.ch<7],['7% o más',a=>a.ch>=7]])+'</table>'
+      +'<b>Los 10 que más subieron</b><table><tr><th>Moneda</th><th>Hora</th><th>Máx</th><th>Resultado</th></tr>'
+      +top.map(a=>'<tr><td>'+a.sym.replace(/[<>&]/g,'')+'</td><td>'+new Date(a.ts).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+'</td><td>'+signo(a.m.max)+'</td><td>'+signo(a.m.neto)+(a.m.abierto?' (abierto)':'')+'</td></tr>').join('')+'</table>';
+  }
+  async function cargar(txt){
+    const yo=++corrida, A=parse(txt); res=[]; let i=0,sin=0,frenado=false;
+    $('rd-csv').style.display='none';
+    if(!A.length){ $('rd-out').innerHTML='<p>No encontré avisos en ese archivo.</p>'; return; }
+    async function obrero(){
+      while(i<A.length&&!frenado&&yo===corrida){
+        const a=A[i++];
+        try{ a.m=medir(a,await velas(a),Date.now()); }catch(e){ if(e.message==='limite') frenado=true; a.m=null; }
+        if(a.m) res.push(a); else sin++;
+        if(i%20===0&&yo===corrida) $('rd-out').innerHTML='<p>Midiendo '+i+' de '+A.length+'…</p>';
+      }
+    }
+    await Promise.all([obrero(),obrero(),obrero(),obrero()]);
+    if(yo!==corrida) return;
+    if(!res.length){ $('rd-out').innerHTML='<p>⚠ No pude leer datos de Binance.</p>'; return; }
+    pintar(A.length,sin,frenado?'⚠ Binance frenó las consultas: resultado incompleto, probá en unos minutos.':'');
+    $('rd-csv').style.display='';
+  }
+  $('rd-file').addEventListener('change',e=>{ const f=e.target.files[0]; if(f) f.text().then(cargar); });
+  $('rd-csv').addEventListener('click',()=>{
+    const t='fecha,symbol,tipo,precio,stop,volX,cambio24,neto,max,min,tocoStop,llego2R,abierto\n'+res.map(a=>[a.fecha,a.sym,a.tipo,a.precio,a.stop,a.volX,a.ch,a.m.neto.toFixed(2),a.m.max.toFixed(2),a.m.min.toFixed(2),a.m.salto,a.m.dosR,a.m.abierto].join(',')).join('\n');
+    const l=document.createElement('a'); l.href=URL.createObjectURL(new Blob([t],{type:'text/csv'})); l.download='radar_resultados.csv'; l.click();
+  });
+  return{parse,medir,cargar};
 })();
 </script>
 </body>
