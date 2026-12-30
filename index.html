@@ -1489,7 +1489,7 @@ function renderCeluWidget(sym,d,container){
       </div>
     </div>
     <div id="rad-${sym}"><div class="heatmap-loading"><span class="spinner"></span>Radar...</div></div>
-    <details class="rad-det"${lsGet('liqscan_rad_det')?' open':''} ontoggle="lsSet('liqscan_rad_det',this.open)"><summary>DESGLOSE TÉCNICO · COINGLASS · MI PLAN</summary>
+    <details class="rad-det"${lsGet('liqscan_rad_det')?' open':''} ontoggle="lsSet('liqscan_rad_det',this.open)"><summary>DESGLOSE TÉCNICO</summary>
     <div class="celu-body">
       <div class="celu-gauge-wrap">
                 <div class="celu-gauge-label" style="color:${nc}">CONFIANZA: ${confianza}% (N${nivelNum})</div>
@@ -2814,9 +2814,14 @@ const MT=(function(){
     if(!v) return null;
     return d/v>0.03?1:d/v<-0.03?-1:0;
   }
+  // lista de pares spot: si la moneda no está, es "sin spot" (no un error)
+  let pares=null;
+  const listaSpot=()=>pares||(pares=json('https://data-api.binance.vision/api/v3/ticker/price').then(a=>new Set(a.map(x=>x.symbol))).catch(()=>{ pares=null; return null; }));
   async function spot(sym){
     const s=sym.replace(/^1000+/,'')+'USDT';
     try{
+      const l=await listaSpot();
+      if(l&&!l.has(s)) return {estado:'sin'};
       const kl=await json('https://data-api.binance.vision/api/v3/klines?symbol='+s+'&interval=15m&limit=20');
       if(!kl.length||Date.now()-kl[kl.length-1][0]>3600000) return {estado:'sin'};
       return {estado:'ok',dir:cvdDir(kl)};
