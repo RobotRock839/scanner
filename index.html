@@ -2287,7 +2287,7 @@ function gatSeguir(rec, kl, ahora){
       rec.salida=Math.min(o,orden); rec.tSalida=+kl[i][0]; rec.max=Math.max(max,o);
       rec.neto=gatNeto(rec.precio,rec.salida); return true;
     }
-    max=Math.max(max,h);
+    max=Math.max(max, i===i0?c:h);   // en la vela de entrada el alto puede ser de antes de entrar
     if(+kl[i][6]<ahora){
       const cond=c>ema[i] && volX[i]>GAT.volX, cruce=c>ema[i] && +kl[i-1][4]<=ema[i-1];
       if(cruce||cond) stop=ema[i]-atr[i]*GAT.atrX;
@@ -2298,6 +2298,36 @@ function gatSeguir(rec, kl, ahora){
   return true;
 }
 function gatNeto(entrada,salida){ return (salida*(1-GAT.costo)/(entrada*(1+GAT.costo))-1)*100; }
+// ── Salidas EN PRUEBA, en paralelo. No cambian la regla actual ni qué señales se anotan.
+//    stop2: mientras el stop del script esté por debajo de la entrada, se deja al menos un 2% de colchón.
+//    trail: el mayor entre el stop del script y (máximo desde la entrada − 3 ATR); la parte del máximo nunca baja.
+const GAT_ALT={ stopMin:0.02, trailAtr:3 };
+function gatAlt(rec, kl, ahora, ind, tipo){
+  const i0=kl.findIndex(k=>+k[0]===rec.t);
+  if(i0<1) return null;                       // señal más vieja que el historial que se descarga
+  const {ema,atr,volX}=ind;
+  let base=ema[i0-1]-atr[i0-1]*GAT.atrX, orden=null, max=rec.precio, piso=-Infinity;
+  for(let i=i0;i<kl.length;i++){
+    const o=+kl[i][1], h=+kl[i][2], l=+kl[i][3], c=+kl[i][4];
+    if(orden!==null && l<=orden){ const salida=Math.min(o,orden); return {salida, tSalida:+kl[i][0], neto:gatNeto(rec.precio,salida)}; }
+    max=Math.max(max, i===i0?c:h);
+    if(+kl[i][6]<ahora){
+      const cond=c>ema[i] && volX[i]>GAT.volX, cruce=c>ema[i] && +kl[i-1][4]<=ema[i-1];
+      if(cruce||cond) base=ema[i]-atr[i]*GAT.atrX;
+      if(tipo==='stop2') orden = base<rec.precio ? Math.min(base, rec.precio*(1-GAT_ALT.stopMin)) : base;
+      else { piso=Math.max(piso, max-atr[i]*GAT_ALT.trailAtr); orden=Math.max(base,piso); }
+    }
+  }
+  return {salida:null, tSalida:null, neto:gatNeto(rec.precio,+kl[kl.length-1][4])};
+}
+const gatAltPendiente=r=>['stop2','trail'].some(k=>!r[k]||r[k].salida==null);
+function gatSeguirAlt(rec, kl, ahora){
+  const ind=gatInd(kl);
+  for(const k of ['stop2','trail']){
+    if(rec[k] && rec[k].salida!=null) continue;
+    const x=gatAlt(rec,kl,ahora,ind,k); if(x) rec[k]=x;
+  }
+}
 function gatGuardar(){ if(gatLog.length>3000) gatLog=gatLog.slice(0,3000); lsSet(GAT_KEY,gatLog); }
 
 // Monedas a mirar: top de la Carrera + saltos de precio (usa los tickers que la Carrera ya baja, sin pedidos extra)
@@ -2320,7 +2350,7 @@ async function gatEscanear(data){
   const vela=Math.floor(Date.now()/GAT.tf);
   if(Date.now()-vela*GAT.tf<5000) return;            // esperar a que Binance cierre la vela
   if(vela!==gatVela){ gatVela=vela; gatHechos=new Set(); gatErrores=0; }
-  const abiertas=gatLog.filter(r=>r.salida==null).map(r=>r.symbol);
+  const abiertas=gatLog.filter(r=>r.salida==null||gatAltPendiente(r)).map(r=>r.symbol);
   const faltan=[...new Set([...lista,...abiertas])].filter(s=>!gatHechos.has(s));
   if(!faltan.length) return;
   gatRunning=true; gatRender();
@@ -2334,6 +2364,7 @@ async function gatEscanear(data){
       gatHechos.add(s);
       const ahora=Date.now();
       gatLog.filter(r=>r.symbol===s && r.salida==null).forEach(r=>gatSeguir(r,kl,ahora));
+      gatLog.filter(r=>r.symbol===s && gatAltPendiente(r)).forEach(r=>gatSeguirAlt(r,kl,ahora));
       const cerradas=kl.filter(k=>+k[6]<ahora);
       const vivo=kl[cerradas.length];
       if(!vivo || !lista.includes(s)) return;
@@ -2379,8 +2410,11 @@ function gatRender(){
 }
 function gatExportar(){
   if(!gatLog.length){ showToast('Todavía no hay señales'); return; }
-  const cols=['symbol','visto','via','puesto','cambio24','precio','precioScript','stopInicial','volX','sobreEma','funding','stochK4h','vol4h','adx4h','whale','max','salida','tSalida','neto'];
-  const fila=r=>cols.map(c=>{ let v=r[c]; if((c==='visto'||c==='tSalida')&&v) v=new Date(v).toISOString(); return v??''; }).join(',');
+  const cols=['symbol','visto','via','puesto','cambio24','precio','precioScript','stopInicial','volX','sobreEma','funding','stochK4h','vol4h','adx4h','whale','max','salida','tSalida','neto','minTarde','salidaStop2','tSalidaStop2','netoStop2','salidaTrail','tSalidaTrail','netoTrail'];
+  const extra=r=>({ minTarde:+((r.visto-r.t)/60000).toFixed(1),
+    salidaStop2:r.stop2?.salida, tSalidaStop2:r.stop2?.tSalida, netoStop2:r.stop2?.neto,
+    salidaTrail:r.trail?.salida, tSalidaTrail:r.trail?.tSalida, netoTrail:r.trail?.neto });
+  const fila=r=>{ const f={...r,...extra(r)}; return cols.map(c=>{ let v=f[c]; if((c==='visto'||c.startsWith('tSalida'))&&v) v=new Date(v).toISOString(); return v??''; }).join(','); };
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([cols.join(',')+'\n'+gatLog.map(fila).join('\n')],{type:'text/csv'}));
   a.download='gatillos_'+new Date().toISOString().slice(0,10)+'.csv'; a.click();
