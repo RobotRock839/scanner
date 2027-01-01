@@ -2927,9 +2927,6 @@ const MT=(function(){
     if(cerca&&favorLiq>=m.umbral&&sp!==null&&sp*s>=0) add('r','Tu regla: cerrar al menos la mitad','Nivel + liquidaciones + CVD spot frenado');
 
     if(typeof liqWSStatus!=='undefined'&&liqWSStatus!=='connected') add('a','Sin liquidaciones en vivo','No cuentes con ese aviso ahora');
-    const pared=s>0?m.arriba:m.abajo, objetivo=s>0?m.abajo:m.arriba;
-    if(pared&&Math.abs(pared/m.price-1)<=0.015) add('a','Pared de liquidez cerca, en tu contra','Puede ir a buscarla: '+fmtP(pared));
-    if(objetivo&&Math.abs(objetivo/m.price-1)<=0.015) add('a','Llegando a una zona de liquidez: puede rebotar',fmtP(objetivo));
     if(m.adx4!=null&&m.adx1!=null){
       const f=x=>x>=50?'muy fuerte':x>=30?'fuerte':'sin mucha fuerza';
       add('g','Movimiento '+f(m.adx4)+' en 4H, '+f(m.adx1)+' en 1H','ADX 4H '+Math.round(m.adx4)+' · 1H '+Math.round(m.adx1));
@@ -2964,7 +2961,7 @@ const MT=(function(){
       +'<div class="mt-top">precio '+fmtP(m.price)+' · '+pct(r.mov)+' sin apalancamiento</div>'
       +'<div class="mt-sem">'+cab+'</div>'
       +r.S.map(x=>'<div class="mt-row">'+ico[x.n]+'<div><div>'+x.txt+'</div>'+(x.sub?'<small>'+x.sub+'</small>':'')+'</div></div>').join('')
-      +'<div class="mt-row">📍<div><div>Arriba: '+(m.arriba?fmtP(m.arriba):'—')+' · Abajo: '+(m.abajo?fmtP(m.abajo):'—')+'</div><small>zonas de liquidez estimadas</small></div></div>'
+      +'<div class="mt-row">📍<div><div>Arriba: '+(m.arriba?fmtP(m.arriba):'—')+' · Abajo: '+(m.abajo?fmtP(m.abajo):'—')+'</div><small>zonas de liquidez estimadas · sin validar, no usar para decidir</small></div></div>'
       +'<div class="mt-stop">Stop sugerido: <b>'+fmtP(r.stop)+'</b><small>si salta: '+pct(asegura)+' sobre el margen (sin comisiones)</small></div>'
       +'<small class="mt-hora">Actualizado '+new Date().toLocaleTimeString('es-AR')+' · solo informa, no toca tu orden</small></div>';
   }
