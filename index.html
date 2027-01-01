@@ -1306,6 +1306,12 @@ function liqModelBins(kl,k4v,price,oiV,pMin,pMax,nL){
   if(oiV>0&&totalNot>0){ const f=oiV/totalNot; for(let i=0;i<nL;i++) bins[i]*=f; }
   return bins;
 }
+function gridFija(price){
+  const base=Math.pow(10,Math.floor(Math.log10(price*0.02)));
+  const m=price*0.02/base, lS=(m>=5?5:m>=2?2:1)*base;
+  const pMin=Math.floor(price*0.75/lS)*lS, nL=Math.ceil((price*1.25-pMin)/lS);
+  return{pMin,pMax:pMin+nL*lS,nL,lS};
+}
 async function fetchHM(symbol){
   if(hmCache[symbol]&&Date.now()-hmCache[symbol].ts<60000) return hmCache[symbol].data;
   const pair=symbol+'USDT';
@@ -1319,7 +1325,8 @@ async function fetchHM(symbol){
     const kl=k1.value, k4v=k4.status==='fulfilled'?k4.value:[];
     const price=parseFloat(kl[kl.length-1][4]);
     const oiV=oi.status==='fulfilled'&&oi.value.openInterest?parseFloat(oi.value.openInterest)*price:0;
-    const rP=0.25,pMin=price*(1-rP),pMax=price*(1+rP),nL=24,lS=(pMax-pMin)/nL;
+    // Casilleros en precios FIJOS (no se mueven con el precio): paso redondo de ~2% (1, 2 o 5 x 10^n)
+    const {pMin,pMax,nL,lS}=gridFija(price);
     let lVs=new Array(nL).fill(0);
     if(CFG.HM_LIQ_MODEL){ lVs=liqModelBins(kl,k4v,price,oiV,pMin,pMax,nL); } else {
     [...k4v,...kl].forEach(k=>{
