@@ -2741,7 +2741,7 @@ function flashSc(color){
   el.style.background=color==='green'?'rgba(0,255,136,.07)':color==='magenta'?'rgba(255,0,204,.1)':'rgba(255,51,85,.07)';
   el.classList.add('show'); setTimeout(()=>el.classList.remove('show'),300);
 }
-const alBadgeMap={wlong:['al-wlong','W▲ LONG'],wshort:['al-wshort','W▼ SHORT'],agotado:['al-agotado','⚠ AGOTADO'],absorcion:['al-absorcion','🔄 ABSORCIÓN CVD'],climax:['al-climax','💀 CLIMAX SHORT TRAP'],mecanico:['al-mecanico','⚡ OI MECÁNICO'],'nivel-n2':['al-n2','⚡ SUBIÓ A N2'],'nivel-n3':['al-n3','🔥 SUBIÓ A N3'],'mega-entrada':['al-mega','🎯 GATILLO LONG'],gatillo:['al-n3','🎯 GATILLO SHORT']};
+const alBadgeMap={wlong:['al-wlong','W▲ LONG'],wshort:['al-wshort','W▼ SHORT'],agotado:['al-agotado','⚠ AGOTADO'],absorcion:['al-absorcion','🔄 ABSORCIÓN CVD'],climax:['al-climax','💀 CLIMAX SHORT TRAP'],mecanico:['al-mecanico','⚡ OI MECÁNICO'],'nivel-n2':['al-n2','⚡ SUBIÓ A N2'],'nivel-n3':['al-n3','🔥 SUBIÓ A N3'],'mega-entrada':['al-mega','🎯 GATILLO LONG'],gatillo:['al-n3','🎯 GATILLO SHORT'],barrido:['al-wshort','⚠ BARRIDO']};
 function addAlert(type,sym,detail,price){
   const ts=new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
   alertHist.unshift({type,sym,detail,price,ts,id:Date.now()});
@@ -2972,7 +2972,18 @@ const MT=(function(){
     precio:m.price,margen:+r.margen.toFixed(1),ema50:+m.e50.toPrecision(6),oiChg:m.oiChg==null?'':+m.oiChg.toFixed(2),volX:+m.volX.toFixed(2),
     spot:m.spot.estado==='ok'?m.spot.dir:m.spot.estado,futuros:m.fut,liqLongs:Math.round(m.lL),liqShorts:Math.round(m.lS),
     senales:r.S.map(x=>x.n+':'+x.txt).join(' | '),mejorDespues:''});
-  let antes=null, wake=null;
+  let antes=null, wake=null, ultBarrido=0;
+  // aviso cuando liquidan a los que van como vos (barrido en tu contra). Como mucho uno cada 15 min.
+  function avisarBarrido(m){
+    const short=trade.side==='short', usd=short?m.lS:m.lL;
+    if(usd<m.umbral||Date.now()-ultBarrido<900000) return;
+    ultBarrido=Date.now();
+    const titulo='⚠ BARRIDO EN TU CONTRA · '+trade.sym, det='Liquidando '+(short?'shorts':'longs')+': $'+fmtBig(usd)+' en 15 min · precio '+fmtP(m.price);
+    showToast(titulo);
+    try{ addAlert('barrido',trade.sym,titulo+' · '+det,m.price); }catch(e){}
+    try{ navigator.vibrate&&navigator.vibrate([300,150,300,150,300]); }catch(e){}
+    try{ if('Notification'in window&&Notification.permission==='granted') new Notification(titulo,{body:det}); }catch(e){}
+  }
   function avisar(r){
     document.title=(r.color==='r'?'🔴 ':r.color==='a'?'🟡 ':'🟢 ')+trade.sym+' · LIQSCAN';
     if(r.color==='r'&&antes!=='r'){
@@ -2990,7 +3001,7 @@ const MT=(function(){
       const r=analizar(t,m); t.stopSug=r.stop; lsSet(KT,t);
       // foto automática cuando una vela toca la media (como mucho una por hora)
       if(+m.last[3]<=m.e50&&+m.last[2]>=m.e50&&(!t.toque||m.last[0]-t.toque>=3600000)){ t.toque=m.last[0]; lsSet(KT,t); log.unshift(foto('toque media',m,r)); lsSet(KL,log.slice(0,300)); tabla(); }
-      ult={m,r}; pintar(m,r); avisar(r);
+      ult={m,r}; pintar(m,r); avisar(r); avisarBarrido(m);
     }catch(e){
       const el=$('mt-out'); if(el&&trade===t) el.innerHTML='<div class="mt-card"><div class="mt-sem">⚠ SIN DATOS</div><div>No pude leer '+t.sym+' ('+e.message+'). No te guíes por la lectura anterior. Reintento en 20 segundos.</div></div>';
       ult=null;
